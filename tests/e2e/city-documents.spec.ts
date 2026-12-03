@@ -137,7 +137,8 @@ test("board and summary preserve the city and sprint after visiting the map", as
   await expect(sprint).toHaveValue(selectedSprint);
   await expect(page.getByText("Доля завершённых", { exact: true })).toBeVisible();
   const overdue = page.getByRole("button", { name: /^Просрочено/ });
-  await overdue.click();
+  await overdue.focus();
+  await page.keyboard.press("Space");
   await expect(overdue).toHaveAttribute("aria-pressed", "true");
   await expect(overdue).toBeFocused();
   const create = page.getByRole("button", { name: "Новый город", exact: true });
