@@ -2,6 +2,8 @@
 button,summary,a,input,select,textarea { -webkit-tap-highlight-color:transparent; }
 button:focus-visible,summary:focus-visible,a:focus-visible,[role="button"]:focus-visible { outline:2px solid var(--ui-accent);outline-offset:3px; }
 .game-popover { position:relative; }
+.game-popover > summary { position: relative; display:flex;align-items:center;justify-content:center;gap:6px;list-style:none;height:44px;padding:0 9px;border:1px solid var(--ui-border-control);border-radius:var(--ui-radius-control);background:var(--ui-raised);color:var(--ui-text);cursor:pointer;font-size:12px;font-weight:700;min-width:44px; }
+.game-popover > summary::marker { content: ""; }
 .game-popover summary::-webkit-details-marker { display:none; }
 .game-popover[open] summary {border-color:var(--ui-accent);background:var(--ui-selected); }
 .game-popover-panel,.map-legend-panel { position:absolute;right:0;top:calc(100% + 12px);z-index:35;display:grid;gap:10px;width:260px;max-width:calc(100vw - 24px);padding:16px;background:var(--game-paper);color:var(--game-ink);border:1px solid var(--game-brass);border-radius:var(--ui-radius-card);box-shadow:var(--ui-shadow); }

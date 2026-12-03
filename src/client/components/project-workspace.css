@@ -106,3 +106,9 @@
 }
 .workspace-management .workspace-checkbox { display: flex; align-items: center; gap: 8px; }
 .workspace-management .workspace-checkbox input { width: 18px; min-height: 18px; accent-color: var(--ui-accent); }
+
+@media (max-width: 520px) {
+  .workspace-table table { min-width: 0; width: 100%; }
+  .workspace-table :is(td,th) { padding: 7px 4px; font-size: 12px; }
+  .workspace-table th { overflow-wrap: anywhere; }
+}

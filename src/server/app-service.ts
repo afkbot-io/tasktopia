@@ -562,7 +562,7 @@ export class AppService {
     // country. Metadata, status and defect changes remain chunk-local.
     const boundedMutation = new Set([
       "task.status_changed", "task.fields_updated", "task.defect_created", "task.defect_updated",
-      "task.renamed", "city.updated", "city.renamed", "district.updated", "district.renamed",
+      "task.renamed", "city.updated", "city.lifecycle_updated", "city.renamed", "district.updated", "district.renamed",
       "district.activated", "district.completed",
       "archive.record_created", "archive.record_deleted",
     ]).has(event.type);
@@ -1057,7 +1057,8 @@ export class AppService {
       return {
         data: cityId ? cityDto(row) : await this.getCountry(countryId),
         eventType: `${entity}.lifecycle_updated`,
-        eventPayload: { cityId, actorUserId, status: input.status, comment, changedAt },
+        eventPayload: { cityId, actorUserId, status: input.status, comment, changedAt,
+          ...(cityId ? { affectedBounds: cityDto(row).bounds } : {}) },
       };
     });
   }
