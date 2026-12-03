@@ -147,6 +147,9 @@
   "overrides": {
     "concurrently": {
       "shell-quote": "1.11.0"
+    },
+    "engine.io-client": {
+      "ws": "^8.23.0"
     }
   }
 }
