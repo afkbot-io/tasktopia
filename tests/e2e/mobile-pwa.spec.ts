@@ -99,7 +99,7 @@ test("mobile viewport keeps controls safe and all map levels accept continuous t
   await taskDialog.getByRole("button", { name: "Закрыть", exact: true }).click();
   await expect(taskDialog).toBeHidden();
 
-  await page.locator(".world-menu > summary").click();
+  await page.locator(".profile-menu > summary").click();
   const profile = page.getByRole("button", { name: "Аккаунт и настройки", exact: true });
   await expect(profile).toBeVisible();
   const profileBox = await profile.boundingBox();
@@ -125,7 +125,7 @@ test("mobile viewport keeps controls safe and all map levels accept continuous t
   await expect.poll(async () => Number(await city.getAttribute("data-render-scale"))).toBeGreaterThan(cityScale);
   await expect(page.locator(".header-city")).toBeInViewport();
   await expect(page.locator(".header-search")).toBeInViewport();
-  await expect(page.locator(".world-menu > summary")).toBeInViewport();
+  await expect(page.locator(".profile-menu > summary")).toBeInViewport();
   if (process.env.MOBILE_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.MOBILE_SCREENSHOT_DIR}/${testInfo.project.name}-city.png` });
 
   await openMapPlanet(page);
@@ -245,7 +245,7 @@ test("push opt-in waits for a user gesture and can be disabled from the mobile p
   expect(await page.evaluate(() => (window as typeof window & { __pushPromptCalls?: number }).__pushPromptCalls)).toBe(1);
   expect(methods).toContain("POST");
 
-  await page.locator(".world-menu > summary").click();
+  await page.locator(".profile-menu > summary").click();
   await page.getByRole("button", {name:"Аккаунт и настройки",exact:true}).click();
   const settings = page.getByRole("dialog", { name: "Аккаунт и интеграции" });
   await expect(settings.getByText("Уведомления включены", { exact: true })).toBeVisible();

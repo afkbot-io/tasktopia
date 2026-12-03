@@ -4,7 +4,7 @@ export type CountryOverviewEventImpact = "NONE" | "TASK_PROGRESS" | "STRUCTURE";
 
 const STRUCTURAL_EVENTS = new Set([
   "country.regenerated",
-  "city.created", "city.updated", "city.renamed", "city.deleted",
+  "city.created", "city.updated", "city.lifecycle_updated", "country.lifecycle_updated", "city.renamed", "city.deleted",
   "district.created", "district.updated", "district.renamed", "district.deleted", "district.activated", "district.completed",
   "task.created", "task.renamed", "task.deleted", "task.transferred", "task.continued",
   "archive.record_created", "archive.record_deleted",

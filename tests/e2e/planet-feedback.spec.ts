@@ -9,24 +9,22 @@ test.beforeEach(async({page})=>{
 test('планета не предлагает городской слой и фильтры',async({page})=>{
  await expect(page.getByRole('navigation',{name:'Уровень карты'})).toHaveCount(0);
  await expect(page.getByLabel('Фильтры',{exact:true})).toHaveCount(0);
- await expect(page.locator('.map-toolbar').getByLabel('Уведомления',{exact:true})).toBeVisible();
+ await expect(page.locator('.workspace-header').getByLabel('Уведомления',{exact:true})).toBeVisible();
 });
 
 test('верхние панели закрывают предыдущую при мыши и клавиатуре',async({page})=>{
- await page.locator('.map-toolbar-actions > nav > .world-preferences > summary').click();
+ await page.locator('.workspace-map-actions > .world-preferences > summary').click();
  await expect(page.locator('.world-preferences[open]')).toHaveCount(1);
- await page.locator('.map-toolbar-actions > nav > .map-legend:not(.world-preferences) > summary').focus();
+ await page.locator('.profile-menu > summary').focus();
  await page.keyboard.press('Enter');
- await expect(page.locator('.map-toolbar details[open]')).toHaveCount(1);
+ await expect(page.locator('.profile-menu')).toHaveAttribute('open', '');
  await expect(page.locator('.world-preferences[open]')).toHaveCount(0);
- await page.getByLabel('Меню',{exact:true}).click();
- await expect(page.locator('.map-toolbar details[open]')).toHaveCount(1);
  await page.getByRole('button',{name:'Города',exact:true}).click();
  await expect(page.locator('.city-directory')).toBeVisible();
- await page.locator('.map-toolbar-actions > nav > .world-preferences > summary').click();
+ await page.locator('.workspace-map-actions > .world-preferences > summary').click();
  await expect(page.locator('.city-directory')).toHaveCount(0);
  await page.keyboard.press('Escape');
- await expect(page.locator('.map-toolbar details[open]')).toHaveCount(0);
+ await expect(page.locator('.world-preferences[open]')).toHaveCount(0);
 });
 
 for(const width of [1440,390])test(`городская панель без пустой колонки ${width}`,async({page})=>{

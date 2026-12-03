@@ -668,23 +668,11 @@ input:focus { border-color: var(--ui-border-control); box-shadow: none; }
 }
 
 /* A single compact toolbar; map modes live together at the bottom. */
-.map-toolbar { position: relative; z-index: 20; display: grid; grid-template-columns: minmax(200px, 1fr) minmax(240px, 420px) minmax(160px, 1fr); align-items: center; gap: 20px; padding: 10px 20px; min-height: 64px; border-bottom: 1px solid var(--ui-border); background: var(--ui-surface); box-shadow: var(--ui-shadow); }
-.map-toolbar-location, .map-toolbar-actions { display: flex; min-width: 0; align-items: center; gap: 14px; }
-.map-toolbar-actions { justify-content: end; }
-.map-toolbar-search { min-width: 0; }
-.map-toolbar .brand-mark { color: var(--ui-text); font-size: 12px; letter-spacing: .06em; }
-.map-toolbar .country-title-button { border: 0; padding: 0; }
-.map-toolbar .country-title-button strong { font-size: 15px; }
-.map-toolbar .header-city { border-color: var(--ui-border); }
-.map-toolbar-plan { min-height: 36px; border-radius: var(--ui-radius-card); padding: 6px 15px; }
 .map-legend { position: relative; color: var(--ui-text); }
 .map-legend summary { display: grid; place-items: center; width: 36px; height: 44px; border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-control); font: bold 16px monospace; cursor: pointer; list-style: none; }
 .map-legend summary::-webkit-details-marker { display: none; }
 .map-legend-panel { position: absolute; right: 0; top: 44px; width: min(340px, calc(100vw - 32px)); padding: 18px; border: 1px solid var(--ui-border); background: var(--ui-surface); box-shadow: var(--ui-shadow); font-size: 12px; line-height: 1.5; color: var(--ui-text); }
 .map-legend-panel p { margin: 10px 0; }
-.map-legend-panel dl { display: grid; grid-template-columns: 24px 1fr; gap: 7px; }
-.map-legend-panel dt { color: var(--ui-muted); font-weight: bold; }
-.map-legend-panel dd { margin: 0; }
 .map-level-nav { grid-template-columns: repeat(4, minmax(68px, 100px)); border-radius: var(--ui-radius-card); border: 1px solid var(--ui-border); background: var(--ui-surface); }
 .map-level-button { border-radius: var(--ui-radius-control); }
 .planet-stars rect { fill: #b8c29b; animation: none; }
@@ -693,11 +681,6 @@ input:focus { border-color: var(--ui-border-control); box-shadow: none; }
 .planet-clouds { opacity: 1; }
 .country-overview { image-rendering: pixelated; background-repeat: repeat; }
 @media (max-width: 850px) {
-  .map-toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 8px 12px; }
-  .map-toolbar-search { grid-row: 2; grid-column: 1 / -1; }
-  .map-toolbar-actions { grid-column: 2; grid-row: 1; }
-  .map-toolbar .brand-mark { display: none; }
-  .map-toolbar-location { gap: 8px; }
   .map-level-button { min-width: 64px; padding-left: 9px; padding-right: 9px; }
 }
 
@@ -736,8 +719,6 @@ input:focus { border-color: var(--ui-border-control); box-shadow: none; }
 .city-development-icon { display: inline-block; width: 12px; height: 12px; margin-right: 4px; image-rendering: pixelated; vertical-align: middle; }
 
 /* City tools belong to the header so they never obscure or intercept the map. */
-.map-toolbar:has(.map-toolbar-city) { height: auto; row-gap: 8px; }
-.map-toolbar-city { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 12px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--ui-border); }
 .map-attention { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .map-attention button, .city-development-toggle { min-height: 44px; padding: 6px 10px; border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-control); background: var(--ui-raised); color: var(--ui-text); font: 700 12px/1.2 var(--ui-font); white-space: nowrap; cursor: pointer; }
 .map-attention button:hover, .city-development-toggle:hover { background: var(--ui-hover); color: var(--ui-text); border-color: var(--ui-border-control); }
@@ -758,12 +739,10 @@ input:focus { border-color: var(--ui-border-control); box-shadow: none; }
 .city-development-toggle { flex: 0 0 auto; border-color: var(--ui-border); color: var(--ui-text); }
 .city-development-toggle > span { margin-right: 4px; }
 @media (max-width: 850px) {
-  .map-toolbar-city { grid-row: 3; gap: 8px; }
   .map-attention { flex: 1; }
   .map-attention button, .city-development-toggle { min-height: 44px; }
 }
 @media (max-width: 480px) {
-  .map-toolbar-city { flex-wrap: wrap; }
   .map-attention { flex: 1 1 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .map-attention button { white-space: normal; padding: 5px 3px; font-size: 12px; }
   .map-attention span { grid-column: 1 / -1; }

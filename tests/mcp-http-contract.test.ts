@@ -16,8 +16,8 @@ import { enqueueWorldGenerationJob, PostgresWorldGenerationDispatcher, processNe
 import { MCP_SCOPES, type CityDto, type DistrictDto, type TaskDto } from "../src/shared/contracts";
 
 const expectedNames = [
-  "country.get", "country.list", "country.update_profile", "world_generation.get",
-  "city.list", "city.get", "city.create", "city.update", "city.rename", "city.delete",
+  "country.get", "country.list", "country.create", "country.set_lifecycle", "country.delete", "country.update_profile", "world_generation.get",
+  "city.list", "city.get", "city.create", "city.update", "city.rename", "city.delete", "city.set_lifecycle",
   "district.list", "district.create", "district.update", "district.rename", "district.activate", "district.complete", "district.delete",
   "task.list", "task.list_page", "task.collection_list", "task.document_get", "task.get", "task.create", "task.transfer", "task.continue", "task.sprint_list", "task.update_fields", "task.defect_create", "task.defect_update", "task.rename", "task.delete",
   "task.set_status", "task.report_progress", "task.add_comment", "task.assign", "task.activity", "task.dependency_add", "task.dependency_remove",
@@ -68,6 +68,7 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
     const args = Object.fromEntries((tool.inputSchema.required ?? []).map(key => [key, values[key]]));
     if (tool.name === "task.checklist_item_update") args.done = true;
     if (tool.name === "task.defect_update") args.status = "IN_PROGRESS";
+    if (tool.name.endsWith(".set_lifecycle")) args.status = "ARCHIVED";
     return args;
   };
 
@@ -89,7 +90,7 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
     };
     home = await seed(countryId); foreign = await seed(foreignCountryId);
     jobId = (await enqueueWorldGenerationJob(db, countryId, "city.create", "contract-job", { name: "Ожидающий город", idempotencyKey: "contract-job" })).id;
-    ownerToken = (await createMcpToken(db, countryId, "Owner", userId)).token;
+    ownerToken = (await createMcpToken(db, countryId, "Owner", userId, { scopes: [...MCP_SCOPES] })).token;
     foreignToken = (await createMcpToken(db, foreignCountryId, "Foreign owner", outsider.user.id)).token;
     readToken = (await createMcpToken(db, reader.user.countryId, "Read", reader.user.id, { scopes: ["country:read"] })).token;
     taskOnlyToken = (await createMcpToken(db, taskReader.user.countryId, "Tasks", taskReader.user.id, { scopes: ["tasks:read"] })).token;
@@ -114,8 +115,11 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
     expect(tools.map(tool => tool.name).sort()).toEqual([...expectedNames].sort());
     for (const tool of tools) {
       expect(tool.inputSchema.type).toBe("object");
-      if (tool.name !== "country.list") expect(tool.inputSchema.required, tool.name).toContain("countryId");
-      if (!tool.annotations?.readOnlyHint) {
+      if (!["country.list", "country.create"].includes(tool.name)) expect(tool.inputSchema.required, tool.name).toContain("countryId");
+      if (tool.name === "country.delete") {
+        expect(tool.inputSchema.required).toContain("confirmName");
+        expect(tool.annotations?.destructiveHint).toBe(true);
+      } else if (!tool.annotations?.readOnlyHint) {
         expect(tool.inputSchema.required, tool.name).toContain("idempotencyKey");
         expect(tool.annotations?.idempotentHint, tool.name).toBe(true);
       }
@@ -267,13 +271,13 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
     await expect.poll(async () => stat(attachmentPath).then(() => true, () => false)).toBe(false);
     await checked("district.delete", { districtId: district.id, confirmName: "Обновлённый район", idempotencyKey: "all-delete-district" });
     await checked("city.delete", { cityId: city.id, confirmName: "Обновлённый город", idempotencyKey: "all-delete-city" });
-    expect([...used].sort()).toEqual([...expectedNames].sort());
+    expect([...used].sort()).toEqual(expectedNames.filter(name => !["country.create", "country.set_lifecycle", "country.delete", "city.set_lifecycle"].includes(name)).sort());
     expect((await service.listTasks(countryId)).map(task => task.id)).toEqual([home.id]);
   });
 
   it("rejects absent/null/malformed country for every scoped tool without changing state", async () => {
     const before = await snapshot();
-    for (const tool of tools.filter(tool => tool.name !== "country.list")) for (const invalid of [undefined, null, "invalid-uuid"]) {
+    for (const tool of tools.filter(tool => !["country.list", "country.create"].includes(tool.name))) for (const invalid of [undefined, null, "invalid-uuid"]) {
       const args = minimal(tool); if (invalid === undefined) delete args.countryId; else args.countryId = invalid;
       const rejected = await client.callTool({ name: tool.name, arguments: args });
       expect(rejected.isError, `${tool.name}/${String(invalid)}`).toBe(true);
@@ -293,10 +297,11 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
     await setActiveCountry(db, userId, countryId);
   });
 
-  it("checks each of the six scopes independently across its complete tool group", async () => {
+  it("checks each of the seven scopes independently across its complete tool group", async () => {
     const tester = await registerUser(db, { email: "mcp-http-scopes@example.test", name: "Scopes", password: "password123" });
     await inviteCountryMember(db, countryId, userId, tester.user.email, "MEMBER");
     const required = (name: string): string[] => {
+      if (["country.create", "country.set_lifecycle", "country.delete"].includes(name)) return ["country:write"];
       if (name === "city.get") return ["country:read", "tasks:read"];
       if (name === "task.add_comment") return ["comments:write"];
       if (["archive.record_list", "archive.record_get"].includes(name)) return ["tasks:read"];
@@ -334,9 +339,31 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
     expect(errorCode(await call("country.get", {}, viewer))).toBe("COUNTRY_ACCESS_DENIED");
   });
 
+  it("creates a country idempotently without changing web selection, then archives and safely deletes it", async () => {
+    const input = { name: "Изолированный проект", idempotencyKey: "create-lifecycle-project" };
+    const create = () => client.callTool({ name: "country.create", arguments: input });
+    const [first, second] = (await Promise.all([create(), create()])).map(result<{id: string}>);
+    expect(first).toEqual(second);
+    expect((await db.prepare("SELECT active_country_id FROM users WHERE id=?").get(userId))?.active_country_id).toBe(countryId);
+    expect(errorCode(await client.callTool({ name: "country.create", arguments: {...input, name: "Другое имя"} }))).toBe("CONFLICT");
+    const city = result<CityDto>(await call("city.create", {countryId: first!.id, name: "Квартал", idempotencyKey: "create-lifecycle-city"}));
+    expect(result(await call("city.set_lifecycle", {countryId: first!.id, cityId: city.id, status:"ARCHIVED", idempotencyKey:"archive-lifecycle-city"}))).toMatchObject({id:city.id,status:"ARCHIVED"});
+    const scope = {countryId: first!.id, idempotencyKey: "lifecycle-complete", status: "COMPLETED"};
+    expect(errorCode(await call("country.set_lifecycle", scope))).toBe("INVALID_INPUT");
+    expect(result(await call("country.set_lifecycle", {...scope, comment: "Цель достигнута"}))).toMatchObject({
+      id: first!.id, status: "COMPLETED", lifecycleComment: "Цель достигнута",
+    });
+    const read = result<{items: Array<{id:string;status?:string}>}>(await call("country.list", {view:"compact"}));
+    expect(read.items.find(item => item.id === first!.id)).toMatchObject({status: "COMPLETED"});
+    expect(errorCode(await call("country.delete", {countryId: first!.id, confirmName: "Другое имя"}))).toBe("INVALID_INPUT");
+    expect(result(await call("country.delete", {countryId: first!.id, confirmName: input.name}))).toMatchObject({ok:true});
+    expect(errorCode(await create())).toBe("CONFLICT");
+    expect(await service.getCountry(countryId)).toMatchObject({id: countryId});
+  });
+
   it("hides inaccessible countries and foreign task identities from every scoped tool", async () => {
     const before = await snapshot();
-    for (const tool of tools.filter(tool => tool.name !== "country.list")) {
+    for (const tool of tools.filter(tool => !["country.list", "country.create"].includes(tool.name))) {
       const rejected = await client.callTool({ name: tool.name, arguments: { ...minimal(tool), countryId: foreignCountryId } });
       expect(errorCode(rejected), tool.name).toBe("COUNTRY_ACCESS_DENIED");
       expect(JSON.stringify(rejected.content)).not.toContain(foreign.title);
@@ -467,7 +494,7 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
       const denied = await call("city.list"); expect(errorCode(denied)).toBe("INTERNAL_ERROR");
       expect(JSON.stringify(denied)).not.toContain("private database connection secret");
     } finally { broken.mockRestore(); }
-    expect(MCP_SCOPES).toHaveLength(6);
+    expect(MCP_SCOPES).toHaveLength(7);
   });
 });
 

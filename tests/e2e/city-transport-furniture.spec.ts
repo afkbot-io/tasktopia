@@ -151,8 +151,8 @@ test('native permanent airport/rail furniture follows real MCP readiness, surviv
     const stable=await host.getAttribute('data-transport-furniture'),builds=await host.getAttribute('data-airport-ground-builds');
     await host.locator('canvas').focus();await page.keyboard.press('+');await page.keyboard.press('-');
     await expect(host).toHaveAttribute('data-transport-furniture',stable!);await expect(host).toHaveAttribute('data-airport-ground-builds',builds!);
-    let preferences=page.locator('.map-toolbar-actions > nav > .world-preferences');
-    if(!await preferences.isVisible()){await page.locator('.world-menu > summary').click();preferences=page.locator('.mobile-menu-tools .world-preferences');}
+    const preferences=page.locator('.workspace-map-actions > .world-preferences');
+
     await preferences.locator(':scope > summary').click();await preferences.getByLabel('Жизнь города',{exact:true}).check();
     await preferences.getByLabel('Детализация').selectOption('ECONOMY');
     await expect(host).toHaveAttribute('data-world-quality','ECONOMY');await expect(host).toHaveAttribute('data-transport-furniture',stable!);

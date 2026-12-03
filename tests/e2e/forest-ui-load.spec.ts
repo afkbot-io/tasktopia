@@ -31,7 +31,7 @@ test("новая тема укладывается в бюджеты шрифт�
   }
   expect(reads.filter(r=>r.endsWith("/scene"))).toHaveLength(1);
   expect(reads.filter(r=>!r.endsWith("/scene"))).toEqual([]);
-  const filters=await page.locator(".map-toolbar").evaluate(el=>({backgroundFilter:getComputedStyle(el).backdropFilter}));
+  const filters=await page.locator(".workspace-header").evaluate(el=>({backgroundFilter:getComputedStyle(el).backdropFilter}));
   expect(filters.backgroundFilter).toBe("none");
   expect(errors).toEqual([]);
   const report = JSON.stringify({ fonts, samples, reads, errors }, null, 2);

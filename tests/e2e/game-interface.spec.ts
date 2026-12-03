@@ -35,7 +35,7 @@ test('карточка и компактное меню сохраняют фу�
   await expect(page.getByRole('tab',{name:/^Материалы/}).first()).toBeFocused();
   await page.keyboard.press('Escape');await expect(page.locator('.task-inspector')).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
-  await page.locator('.world-menu > summary').click();await page.getByRole('button',{name:'Города',exact:true}).click();
+  await page.getByRole('button',{name:'Города',exact:true}).click();
   await expect(page.locator('.city-directory')).toBeVisible();
   await expect(page.locator('.city-directory .plan-row > button').filter({hasText:'Riverside'}).first()).toBeVisible();
   await page.screenshot({path:'.builder/evidence/directory-mobile.png'});

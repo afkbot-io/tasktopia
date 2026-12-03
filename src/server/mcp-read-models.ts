@@ -1,5 +1,6 @@
+import { projectLifecycleDto } from "./project-lifecycle";
 import type { Db, Row } from "./db";
-import { DomainError } from "./app-service";
+import { DomainError } from "./domain-error";
 import { isExactCursorTimestamp } from "./task-collection-read";
 import type { ArchiveRecordDto, CityDto, CountryRole, DistrictDto } from "../shared/contracts";
 import type { McpArchiveMetadata, McpCityMetadata, McpCountryMetadata, McpDistrictMetadata, McpMetadataPage } from "../shared/mcp-read-contracts";
@@ -32,22 +33,22 @@ function page<Kind extends string, Item>(kind: Kind, rows: Row[], options: Retur
 export async function readMcpCountries(db: Db, userId: string, options: McpMetadataOptions) {
   const p = pagination(options, JSON.stringify({ kind: "countries", userId }));
   const rows = await db.prepare(`SELECT country.id,country.name,country.world_version,country.created_at,country.created_at::text AS cursor_key,
-    member.role,(SELECT COUNT(*) FROM country_members all_members WHERE all_members.country_id=country.id) AS member_count
+    country.status,country.lifecycle_comment,country.lifecycle_changed_at,member.role,(SELECT COUNT(*) FROM country_members all_members WHERE all_members.country_id=country.id) AS member_count
     FROM countries country JOIN country_members member ON member.country_id=country.id AND member.user_id=?
     WHERE (?::text::timestamptz IS NULL OR (country.created_at,country.id)>(?::text::timestamptz,?::text))
     ORDER BY country.created_at,country.id LIMIT ?`).all<Row>(userId,p.afterTime,p.afterTime,p.afterId,p.limit+1);
   return page("country.list-page",rows,p,row => ({ id: String(row.id),name: String(row.name),worldVersion: Number(row.world_version),
-    createdAt: String(row.created_at),role: String(row.role) as CountryRole,memberCount: Number(row.member_count) } satisfies McpCountryMetadata));
+    createdAt: String(row.created_at),...projectLifecycleDto(row),role: String(row.role) as CountryRole,memberCount: Number(row.member_count) } satisfies McpCountryMetadata));
 }
 
-const cityMetadata = (row: Row): McpCityMetadata => ({ id: String(row.id),name: String(row.name),status: String(row.status) as CityDto["status"],
+const cityMetadata = (row: Row): McpCityMetadata => ({ id: String(row.id),name: String(row.name),...projectLifecycleDto(row),status: String(row.status) as CityDto["status"],
   center: { x: Number(row.center_x),y: Number(row.center_y) },bounds: json(row.bounds_json),styleId: String(row.style_id),
   morphology: String(row.morphology) as CityDto["morphology"],createdAt: String(row.created_at),
   districtCount: Number(row.district_count),taskCount: Number(row.task_count) });
 
 async function cityRows(db: Db, countryId: string, options: ReturnType<typeof pagination>, cityId?: string) {
   return db.prepare(`WITH page AS (
-    SELECT city.id,city.name,city.status,city.center_x,city.center_y,city.bounds_json,city.style_id,city.morphology,
+    SELECT city.id,city.name,city.status,city.lifecycle_comment,city.lifecycle_changed_at,city.center_x,city.center_y,city.bounds_json,city.style_id,city.morphology,
       city.created_at,city.created_at::text AS cursor_key FROM cities_v3 city WHERE city.country_id=?
       AND (?::text IS NULL OR city.id=?)
       AND (?::text::timestamptz IS NULL OR (city.created_at,city.id)>(?::text::timestamptz,?::text))

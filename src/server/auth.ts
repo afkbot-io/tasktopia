@@ -1,3 +1,4 @@
+import { DomainError } from "./domain-error";
 import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -61,7 +62,7 @@ export async function listAccessibleCountries(db: Db, userId: string): Promise<C
     FROM country_members cm
     JOIN countries c ON c.id = cm.country_id
     WHERE cm.user_id = ?
-    ORDER BY CASE cm.role WHEN 'OWNER' THEN 0 ELSE 1 END, c.created_at, c.id
+    ORDER BY (c.status = 'ACTIVE') DESC, CASE cm.role WHEN 'OWNER' THEN 0 ELSE 1 END, c.created_at, c.id
   `).all(userId) as Array<Record<string, unknown>>).map((row) => ({
     id: String(row.id), name: String(row.name), worldVersion: Number(row.world_version), createdAt: String(row.created_at),
     role: String(row.role) as CountryRole, memberCount: Number(row.member_count),
@@ -96,20 +97,59 @@ export async function listCountryMembers(db: Db, countryId: string): Promise<Cou
     }));
 }
 
-export async function createCountry(db: Db, userId: string, nameInput: string, terrainProfile?: WorldTerrainProfile): Promise<string> {
+export async function createCountry(db: Db, userId: string, nameInput: string, terrainProfile?: WorldTerrainProfile, options?: { idempotencyKey: string; select: boolean }): Promise<string> {
   const name = nameInput.trim();
   const id = randomUUID();
   const createdAt = now();
   const seed = randomBytes(4).readUInt32LE(0) & 0x7fffffff;
   const profile = parseWorldTerrainProfile(terrainProfile);
-  await transaction(db, async () => {
-                    await db.prepare("INSERT INTO countries (id, user_id, name, seed, world_version, created_at, terrain_profile_json) VALUES (?, ?, ?, ?, 1, ?, ?)")
-                                              .run(id, userId, name, seed, createdAt, profile ? JSON.stringify(profile) : null);
-                    await db.prepare("INSERT INTO country_members (country_id, user_id, role, invited_by_user_id, created_at) VALUES (?, ?, 'OWNER', ?, ?)")
-                                              .run(id, userId, userId, createdAt);
-                    await db.prepare("UPDATE users SET active_country_id = ? WHERE id = ?").run(id, userId);
-                  });
-  return id;
+  const requestHash = hashToken(JSON.stringify({ name, profile }));
+  return transaction(db, async () => {
+    await db.prepare("SELECT id FROM users WHERE id = ? FOR UPDATE").get(userId);
+    if (options) {
+      const previous = await db.prepare(`SELECT country_id, request_hash FROM country_creation_requests_v1
+        WHERE user_id = ? AND idempotency_key = ?`).get<{country_id: string | null; request_hash: string}>(userId, options.idempotencyKey);
+      if (previous) {
+        if (previous.request_hash !== requestHash) throw new DomainError("CONFLICT", "Этот idempotencyKey уже использован с другими данными");
+        if (!previous.country_id) throw new DomainError("CONFLICT", "Страна из исходного запроса уже удалена");
+        return previous.country_id;
+      }
+    }
+    await db.prepare("INSERT INTO countries (id, user_id, name, seed, world_version, created_at, terrain_profile_json) VALUES (?, ?, ?, ?, 1, ?, ?)")
+      .run(id, userId, name, seed, createdAt, profile ? JSON.stringify(profile) : null);
+    await db.prepare("INSERT INTO country_members (country_id, user_id, role, invited_by_user_id, created_at) VALUES (?, ?, 'OWNER', ?, ?)")
+      .run(id, userId, userId, createdAt);
+    if (options) await db.prepare(`INSERT INTO country_creation_requests_v1
+      (user_id,idempotency_key,request_hash,country_id) VALUES (?,?,?,?)`).run(userId, options.idempotencyKey, requestHash, id);
+    if (options?.select !== false) await setActiveCountry(db, userId, id);
+    return id;
+  });
+}
+
+export async function deleteOwnedCountry(db: Db, userId: string, countryId: string, confirmName: string) {
+  return transaction(db, async () => {
+    await db.prepare("SELECT id FROM users WHERE id=? FOR UPDATE").get(userId);
+    const owned = await db.prepare("SELECT name FROM countries WHERE id=? AND user_id=? FOR UPDATE").get<{name:string}>(countryId,userId);
+    if (!owned || await countryRole(db, userId, countryId) !== "OWNER") {
+      throw new DomainError("FORBIDDEN", "Удалять страну может только её глава");
+    }
+    if (owned.name !== confirmName) {
+      throw new DomainError("INVALID_INPUT", "Подтвердите точное название страны");
+    }
+    const fallback = (await listAccessibleCountries(db,userId)).find(country => country.id !== countryId);
+    if (!fallback) throw new DomainError("CONFLICT", "Нельзя удалить единственную доступную страну");
+    await db.prepare(`UPDATE mcp_tokens token SET country_id=(
+      SELECT member.country_id FROM country_members member
+      JOIN countries country ON country.id=member.country_id
+      WHERE member.user_id=token.user_id AND member.country_id<>?
+      ORDER BY (country.status='ACTIVE') DESC, member.created_at, member.country_id LIMIT 1
+    ) WHERE token.country_id=? AND EXISTS(
+      SELECT 1 FROM country_members member WHERE member.user_id=token.user_id AND member.country_id<>?
+    )`).run(countryId,countryId,countryId);
+    await db.prepare("UPDATE users SET active_country_id=? WHERE id=? AND active_country_id=?").run(fallback.id,userId,countryId);
+    await db.prepare("DELETE FROM countries WHERE id=? AND user_id=?").run(countryId,userId);
+    return { ok: true as const, activeCountryId: fallback.id };
+  });
 }
 
 export async function renameCountry(db: Db, userId: string, countryId: string, nameInput: string): Promise<boolean> {
@@ -238,8 +278,8 @@ export async function createMcpToken(
   const token = `ttp_mcp_${secret}`;
   const prefix = token.slice(0, 18);
   const createdAt = now();
-  const maximumScopes = role === "VIEWER" ? MCP_READ_SCOPES : MCP_SCOPES;
-  const requestedScopes = options.scopes ?? [...maximumScopes];
+  const maximumScopes = role === "VIEWER" ? MCP_READ_SCOPES : MCP_SCOPES.filter(scope => role === "OWNER" || scope !== "country:write");
+  const requestedScopes = options.scopes ?? maximumScopes.filter(scope => scope !== "country:write");
   const scopes = [...new Set(requestedScopes)];
   if (scopes.length === 0 || scopes.some((scope) => !MCP_SCOPES.includes(scope) || !maximumScopes.includes(scope))) {
     throw new Error("Недопустимый набор MCP scopes для роли");

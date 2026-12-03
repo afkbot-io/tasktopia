@@ -1,3 +1,5 @@
+import { BOARD_LANES } from "../shared/city-report";
+import { cityCreation, countryCreation, countryTerrainProfile, projectLifecycle, sprintCreation } from "./project-lifecycle";
 import { readCityAlbum } from "./city-album-read";
 import { acceptsCompactCityScene, encodeCitySceneWire } from "../shared/city-scene-wire";
 import { issueRecoveryCodes, recoverAccount } from "./account-recovery";
@@ -12,12 +14,13 @@ import { MAP_ATTENTION_DEFAULT_PAGE_SIZE, MAP_ATTENTION_MAX_PAGE_SIZE } from "..
 import type { FastifyInstance } from "fastify";
 import { createReadStream } from "node:fs";
 import type { AppService } from "./app-service";
-import { DomainError } from "./app-service";
+import { DomainError } from "./domain-error";
 import { transaction, type Db } from "./db";
 import {
   countryRole,
   changeAccountPassword,
   createCountry,
+  deleteOwnedCountry,
   createMcpToken,
   EmailAlreadyRegisteredError,
   getSessionUser,
@@ -65,7 +68,7 @@ const tokenSchema = z.object({
   scopes: z.array(z.enum(MCP_SCOPES as [McpScope, ...McpScope[]])).min(1).max(MCP_SCOPES.length).optional(),
   expiresInDays: z.union([z.literal(30), z.literal(90), z.literal(365)]).optional(),
 }).strict();
-const countrySchema = z.object({ name: z.string().trim().min(2).max(100), landscape: z.enum(["CLASSIC", "COASTAL"]).default("CLASSIC") }).strict();
+const countrySchema = z.object(countryCreation).partial({ idempotencyKey: true }).strict();
 const countryProfileSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(), description: z.string().max(8000).optional(), goal: z.string().max(4000).optional(),
   productContext: z.string().max(8000).optional(), successCriteria: z.string().max(8000).optional(), constraints: z.string().max(8000).optional(),
@@ -324,9 +327,9 @@ export async function registerRoutes(app: FastifyInstance, db: Db, service: AppS
 
   app.get("/api/city-report", async (request, reply) => {
     const user = await requireUser(db, request, reply); if (!user) return reply;
-    const q = parse(z.object({countryId:z.string().uuid(),cityId:z.string().uuid().optional(),districtId:z.string().uuid().optional(),attention:z.enum(["true","false"]).optional(),offset:z.coerce.number().int().min(0).max(1000000).default(0),days:z.coerce.number().int().min(1).max(90).default(7)}).strict(),request.query);
+    const q = parse(z.object({countryId:z.string().uuid(),cityId:z.string().uuid().optional(),districtId:z.string().uuid().optional(),attention:z.enum(["true","false"]).optional(),offset:z.coerce.number().int().min(0).max(1000000).default(0),days:z.coerce.number().int().min(1).max(90).default(7),mode:z.enum(["board","dashboard"]).optional(),lane:z.enum(BOARD_LANES).optional()}).strict(),request.query);
     reply.header("Cache-Control","private, no-store");
-    return await readCityReport(db,user.id,q.countryId,q.cityId??null,q.districtId??null,q.attention==="true",q.offset,q.days) ?? reply.code(403).send({message:"Нет доступа к стране"});
+    return await readCityReport(db,user.id,q.countryId,q.cityId??null,q.districtId??null,q.attention==="true",q.offset,q.days,{ mode: q.mode, lane: q.lane }) ?? reply.code(403).send({message:"Нет доступа к стране"});
   });
   app.get("/api/city-news", async (request,reply) => {
     const user=await requireUser(db,request,reply);if(!user)return reply;
@@ -459,17 +462,23 @@ export async function registerRoutes(app: FastifyInstance, db: Db, service: AppS
             const user = await requireUser(db, request, reply);
             if (!user) return reply;
             const query = parse(z.object({
+              countryId: z.string().uuid().optional(),
               cursor: z.string().min(1).max(500).optional(),
               limit: z.coerce.number().int().min(1).max(100).default(50),
             }).strict(), request.query);
-            return await service.listPlanCitiesPage(user.countryId, query.cursor, query.limit);
+            const countryId = query.countryId ?? user.countryId;
+            if (query.countryId && !await countryRole(db, user.id, countryId)) throw new DomainError("FORBIDDEN", "Нет доступа к стране");
+            return await service.listPlanCitiesPage(countryId, query.cursor, query.limit);
           });
 
   app.get("/api/plan/cities/:cityId/districts", async (request, reply) => {
             const user = await requireUser(db, request, reply);
             if (!user) return reply;
             const cityId = parse(z.string().uuid(), (request.params as { cityId: string }).cityId);
-            return await service.listPlanDistricts(user.countryId, cityId);
+            const query = parse(z.object({ countryId: z.string().uuid().optional() }).strict(), request.query);
+    const countryId = query.countryId ?? user.countryId;
+    if (query.countryId && !await countryRole(db, user.id, countryId)) throw new DomainError("FORBIDDEN", "Нет доступа к стране");
+    return await service.listPlanDistricts(countryId, cityId);
           });
 
   app.get("/api/plan/districts/:districtId/tasks", async (request, reply) => {
@@ -499,7 +508,7 @@ export async function registerRoutes(app: FastifyInstance, db: Db, service: AppS
     const user = await requireUser(db, request, reply);
     if (!user) return reply;
     const body = parse(countrySchema, request.body);
-    const countryId = await createCountry(db, user.id, body.name, body.landscape === "COASTAL" ? {version:1,kind:"EAST_COAST",coastX:128} : undefined);
+    const countryId = await createCountry(db, user.id, body.name, countryTerrainProfile(body.landscape), { idempotencyKey: body.idempotencyKey ?? crypto.randomUUID(), select: true });
     return { ...await service.getCountry(countryId), role: "OWNER", memberCount: 1 };
   });
 
@@ -551,19 +560,40 @@ export async function registerRoutes(app: FastifyInstance, db: Db, service: AppS
     if (!user) return reply;
     const countryId = parse(z.string().uuid(), (request.params as { countryId: string }).countryId);
     if (await countryRole(db, user.id, countryId) !== "OWNER") throw new DomainError("FORBIDDEN", "Удалять страну может только её глава");
-    const remaining = (await listAccessibleCountries(db, user.id)).filter((country) => country.id !== countryId);
-    if (remaining.length === 0) throw new DomainError("CONFLICT", "Нельзя удалить единственную доступную страну");
-    await transaction(db, async () => {
-                              const tokenUsers = await db.prepare("SELECT DISTINCT user_id FROM mcp_tokens WHERE country_id = ? AND user_id IS NOT NULL").all(countryId) as Array<{ user_id: string }>;
-                              for (const tokenUser of tokenUsers) {
-                                const fallback = await db.prepare("SELECT country_id FROM country_members WHERE user_id = ? AND country_id <> ? ORDER BY created_at LIMIT 1")
-                                                                                                      .get(tokenUser.user_id, countryId) as { country_id: string } | undefined;
-                                if (fallback) await db.prepare("UPDATE mcp_tokens SET country_id = ? WHERE country_id = ? AND user_id = ?").run(fallback.country_id, countryId, tokenUser.user_id);
-                              }
-                              await db.prepare("DELETE FROM countries WHERE id = ? AND user_id = ?").run(countryId, user.id);
-                              await setActiveCountry(db, user.id, remaining[0]!.id);
-                            });
-    return { ok: true, activeCountryId: remaining[0]!.id };
+    const confirmation = parse(z.object({ confirmName: z.string().min(2).max(100) }).strict(), request.body);
+    return deleteOwnedCountry(db, user.id, countryId, confirmation.confirmName);
+  });
+
+  app.patch("/api/countries/:countryId/lifecycle", async (request, reply) => {
+    const user = await requireUser(db, request, reply);
+    if (!user) return reply;
+    const {countryId} = parse(z.object({countryId: z.string().uuid()}), request.params);
+    return service.updateProjectLifecycle(countryId, null, user.id, parse(z.object(projectLifecycle).strict(), request.body));
+  });
+
+  app.post("/api/countries/:countryId/cities", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {
+    const user = await requireUser(db, request, reply);
+    if (!user) return reply;
+    const {countryId} = parse(z.object({countryId: z.string().uuid()}), request.params);
+    const role = await countryRole(db, user.id, countryId);
+    if (!role || role === "VIEWER") throw new DomainError("FORBIDDEN", "Нет прав на создание города");
+    return service.createCity(countryId, parse(z.object(cityCreation).strict(), request.body));
+  });
+
+  app.post("/api/countries/:countryId/cities/:cityId/sprints", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {
+    const user = await requireUser(db, request, reply);
+    if (!user) return reply;
+    const {countryId,cityId} = parse(z.object({countryId: z.string().uuid(), cityId: z.string().uuid()}), request.params);
+    const role = await countryRole(db, user.id, countryId);
+    if (!role || role === "VIEWER") throw new DomainError("FORBIDDEN", "Нет прав на создание спринта");
+    return service.createDistrict(countryId, {cityId, ...parse(z.object(sprintCreation).strict(), request.body)});
+  });
+
+  app.patch("/api/countries/:countryId/cities/:cityId/lifecycle", async (request, reply) => {
+    const user = await requireUser(db, request, reply);
+    if (!user) return reply;
+    const {countryId,cityId} = parse(z.object({countryId: z.string().uuid(), cityId: z.string().uuid()}), request.params);
+    return service.updateProjectLifecycle(countryId, cityId, user.id, parse(z.object(projectLifecycle).strict(), request.body));
   });
 
   app.get("/api/countries/:countryId/members", async (request, reply) => {
@@ -722,7 +752,10 @@ export async function registerRoutes(app: FastifyInstance, db: Db, service: AppS
   app.get("/api/archive/records", async (request, reply) => {
     const user = await requireUser(db, request, reply);
     if (!user) return reply;
-    return await service.listArchiveRecords(user.countryId);
+    const query = parse(z.object({ countryId: z.string().uuid().optional() }).strict(), request.query);
+    const countryId = query.countryId ?? user.countryId;
+    if (query.countryId && !await countryRole(db, user.id, countryId)) throw new DomainError("FORBIDDEN", "Нет доступа к стране");
+    return await service.listArchiveRecords(countryId);
   });
 
   app.get("/api/archive/records/:recordId", async (request, reply) => {

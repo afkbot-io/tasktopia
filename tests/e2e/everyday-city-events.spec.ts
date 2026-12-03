@@ -382,7 +382,7 @@ test('touch-sized everyday city keeps preferences, sound opt-in, motion cancella
     await f.focus(f.pendingSchool);
     cinematicFrames=await observeCinematics(f.host);
     await f.service.activateDistrict(f.user.countryId, f.pendingSchool.districtId, crypto.randomUUID());
-    const menu = page.locator('.world-menu > summary'); if (hasTouch) await menu.tap(); else await menu.click();
+
     const prefs = page.locator('.world-preferences:visible'); if (hasTouch) await prefs.locator('> summary').tap(); else await prefs.locator('> summary').click();
     await prefs.getByLabel('Детализация').selectOption('ECONOMY'); await prefs.getByLabel('Звуки города').check();
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
@@ -430,7 +430,7 @@ async function safe(host: Locator) {
   return state;
 }
 async function setSceneLife(page: Page, on: boolean) {
-  await page.locator('.world-menu > summary').click(); const prefs = page.locator('.world-preferences:visible'); await prefs.locator('> summary').click();
+  const prefs = page.locator('.world-preferences:visible'); await prefs.locator('> summary').click();
   await prefs.getByLabel('Жизнь города').setChecked(on); await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.clock.runFor(100);
 }
 
@@ -1019,7 +1019,7 @@ test('an accepted school construction still opens after a public quality downgra
     await expect(f.host).toHaveAttribute('data-ambient-assets','ready');
     await expect(f.host).toHaveAttribute('data-camera-presentation-pending','false');
     await f.service.activateDistrict(f.user.countryId,f.pendingSchool.districtId,crypto.randomUUID());
-    const preferences=page.locator('.map-toolbar-actions > nav > .world-preferences');
+    const preferences=page.locator('.workspace-map-actions > .world-preferences');
     await expect(preferences).toBeVisible();
     await preferences.locator(':scope > summary').click();
     const quality=preferences.getByLabel('Детализация');

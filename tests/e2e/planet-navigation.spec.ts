@@ -63,7 +63,6 @@ test('список на 150 городов загружается страниц
     return route.fulfill({json:{items:cities.slice(cursor,cursor+50),nextCursor:cursor+50<150?String(cursor+50):null}});
   });
   await page.goto('/');
-  await page.locator('.world-menu > summary').click();
   await page.getByRole('button',{name:'Города',exact:true}).click();
   const directory=page.getByRole('complementary',{name:'Города'});
   const rows=directory.locator('.plan-row');

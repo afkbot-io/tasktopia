@@ -198,14 +198,13 @@ test("login, map and MCP token management", async ({ page, context }) => {
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(canvas).toBeVisible();
-  await page.locator(".world-menu > summary").click();
-  await page.getByRole("button", { name: "Выбрать мир", exact: true }).click();
+  await page.locator(".country-title-button").click();
   await expect(page.getByRole("dialog", { name: "Выбор страны" }).getByRole("button", { name: "Города" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Районы", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await capture(page, "screenshots/release-city-mobile.png");
-  await page.locator(".world-menu > summary").click();
+  await page.locator(".profile-menu > summary").click();
   await page.getByRole("button", { name: "Аккаунт и настройки" }).click();
   await page.getByRole("button", { name: "MCP-интеграция" }).click();
   await expect(page.getByRole("heading", { name: "Подключите MCP-клиент" })).toBeVisible();

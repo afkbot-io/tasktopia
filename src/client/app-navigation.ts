@@ -1,6 +1,12 @@
 import { taskLink } from './task-navigation';
 
+export type WorkspaceView = "map" | "board" | "summary";
+export function readWorkspaceView(value: unknown): WorkspaceView {
+  return value === "board" || value === "summary" ? value : "map";
+}
+
 export type NavigationView = {
+  workspace?: WorkspaceView;
   countryId: string; cityId: string | null; mode: 'PLANET' | 'CITY';
   cityView?: { center: { x: number; y: number }; scale: number };
   planetView?: { camera: { panX: number; panY: number; zoom: number }; sector: number };
@@ -13,6 +19,7 @@ export function readNavigationState(value: unknown): NavigationState | null {
   if (!value || typeof value !== 'object') return null;
   const state = value as Partial<NavigationState>, view = state.view;
   if (state.kind !== 'tasktopia.navigation' || state.version !== 1 || !view || !identifier(view.countryId)
+    || (view.workspace !== undefined && readWorkspaceView(view.workspace) !== view.workspace)
     || view.cityId !== null && !identifier(view.cityId) || !['CITY', 'PLANET'].includes(view.mode)
     || view.mode === 'CITY' && !view.cityId || !Number.isInteger(state.taskDepth) || state.taskDepth! < 0 || state.taskDepth! > 500) return null;
   if (view.cityView && (!Number.isFinite(view.cityView.center?.x) || !Number.isFinite(view.cityView.center?.y)
@@ -24,8 +31,8 @@ export function readNavigationState(value: unknown): NavigationState | null {
   if(state.entryId!==undefined&&!identifier(state.entryId))return null;
   return structuredClone(state) as NavigationState;
 }
-const viewUrl = (view: NavigationView) => `/?${new URLSearchParams({ countryId: view.countryId, ...(view.mode === 'CITY' && view.cityId ? { cityId: view.cityId } : {}) })}`;
-const samePlace = (a: NavigationView, b: NavigationView) => a.countryId === b.countryId && a.cityId === b.cityId && a.mode === b.mode;
+const viewUrl = (view: NavigationView) => `/?${new URLSearchParams({ countryId: view.countryId, ...(view.workspace && view.workspace !== 'map' ? { workspace: view.workspace } : {}), ...(view.mode === 'CITY' && view.cityId ? { cityId: view.cityId } : {}) })}`;
+const samePlace = (a: NavigationView, b: NavigationView) => a.countryId === b.countryId && a.cityId === b.cityId && a.mode === b.mode && readWorkspaceView(a.workspace) === readWorkspaceView(b.workspace);
 
 /** Browser history owns route entries; camera changes only replace the pose. */
 export class AppNavigation {

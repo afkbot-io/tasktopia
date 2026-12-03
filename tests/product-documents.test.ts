@@ -6,7 +6,7 @@ import { registerRoutes } from "../src/server/routes";
 import { AppService } from "../src/server/app-service";
 import { readCityReport } from "../src/server/city-report-read";
 import { readCityNews, readNewsCards } from "../src/server/city-news-read";
-import { reportGroup, taskAttention } from "../src/shared/city-report";
+import { taskBoardLane, taskAttention } from "../src/shared/city-report";
 it("reads scoped documents, atomically assigns starts, and preserves unseen news pages", async () => {
   const db = await createTestDb();
   const app = Fastify();
@@ -179,9 +179,8 @@ it("reads scoped documents, atomically assigns starts, and preserves unseen news
   }
 }, 30000);
 it("keeps acceptance in work and groups attention reasons without duplicating a task", () => {
-  expect(reportGroup("TESTING")).toBe(0);
-  expect(reportGroup("PLANNING")).toBe(1);
-  expect(reportGroup("COMPLETED")).toBe(2);
+  expect(taskBoardLane({status: "TESTING"} as Parameters<typeof taskBoardLane>[0])).toBe("TESTING");
+  expect(taskBoardLane({status: "IN_PROGRESS", sprintOutcome: "CARRIED"} as Parameters<typeof taskBoardLane>[0])).toBe("CARRIED");
   const task = {
     id: "t",
     taskNumber: 1,

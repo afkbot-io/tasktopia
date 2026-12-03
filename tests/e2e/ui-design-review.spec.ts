@@ -10,11 +10,18 @@ import type { TaskCardDto, TaskListPageDto } from "../../src/shared/task-read-co
 async function login(page: Page) {
   await page.request.post("/api/auth/login", { data: { email: "demo@tasktopia.local", password: "tasktopia-demo" } });
   await page.goto("/");
-  await expect(page.getByLabel("Меню", { exact: true })).toBeVisible();
+  await expect(page.locator(".profile-menu > summary")).toBeVisible();
 }
-async function menu(page: Page, name: string) {
-  await page.getByLabel("Меню", { exact: true }).click();
-  await page.getByRole("button", { name, exact: true }).click();
+async function menu(page: Page, label: string) {
+  if (label === "Города") {
+    await page.getByRole("button", { name: "Города", exact: true }).click();
+  } else if (label === "Архив проекта") {
+    await page.getByRole("button", { name: "Сводка", exact: true }).click();
+    await page.getByRole("button", { name: "Архив", exact: true }).click();
+  } else {
+    await page.locator(".profile-menu > summary").click();
+    await page.getByRole("button", { name: label, exact: true }).click();
+  }
 }
 
 type BuildingOpeningCapture = {
@@ -153,12 +160,12 @@ test("отказ загрузки кода оставляет доступное
   await page.screenshot({ path: info.outputPath("chunk-failure.png") });
   await dialog.getByRole("button", { name: "Закрыть", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByLabel("Меню", { exact: true })).toBeFocused();
+  await expect(page.locator(".profile-menu > summary")).toBeFocused();
   await page.unroute(/\/TokenPanel-[^/]+\.js(?:\?.*)?$/);
   await menu(page, "Аккаунт и настройки");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Перезагрузить" }).click();
-  await expect(page.getByLabel("Меню", { exact: true })).toBeVisible();
+  await expect(page.locator(".profile-menu > summary")).toBeVisible();
   await menu(page, "Аккаунт и настройки");
   await expect(page.getByRole("heading", { name: "Аккаунт и интеграции" })).toBeVisible();
 });
@@ -173,7 +180,7 @@ test("архив показывает загрузку, повторяет 503 �
   const held = new Promise<void>(resolve => { release = resolve; });
   await page.route(/\/ArchiveRecordModal-[^/]+\.js(?:\?.*)?$/, async route => { await held; await route.continue(); });
   await menu(page, "Архив проекта");
-  const row = page.locator(".city-directory").getByRole("button", { name: new RegExp(record.title) });
+  const row = page.locator(".project-workspace").getByRole("button", { name: new RegExp(record.title) });
   await row.click();
   try {
     await expect(page.getByRole("dialog", { name: "Загрузка архива" }).getByRole("status")).toBeVisible();
@@ -198,7 +205,6 @@ test("архив показывает загрузку, повторяет 503 �
 });
 
 for (const [chunk, item, label] of [
-  ["CityDocuments", "Документы", "Загрузка документов"],
   ["TokenPanel", "Аккаунт и настройки", "Загрузка настроек"],
 ] as const) test(`окно ${item}: загрузка видна, блокирует фон и отменяется до получения кода`, async ({ page }, info) => {
   let release!: () => void;
@@ -210,14 +216,14 @@ for (const [chunk, item, label] of [
     const dialog = page.getByRole("dialog", { name: label });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("status")).toBeVisible();
-    expect(await page.locator(".map-toolbar").evaluate(el => Boolean(el.closest("[inert]")))).toBe(true);
+    expect(await page.locator(".workspace-header").evaluate(el => Boolean(el.closest("[inert]")))).toBe(true);
     expect((await new AxeBuilder({ page }).include("[role=dialog]").withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
     await page.screenshot({ path: info.outputPath(`${chunk}-loading.png`) });
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     release();
-    await expect(page.getByLabel("Меню", { exact: true })).toBeFocused();
-    expect(await page.locator(".map-toolbar").evaluate(el => Boolean(el.closest("[inert]")))).toBe(false);
+    await expect(page.locator(".profile-menu > summary")).toBeFocused();
+    expect(await page.locator(".workspace-header").evaluate(el => Boolean(el.closest("[inert]")))).toBe(false);
     await expect(page.getByRole("dialog")).toHaveCount(0);
   } finally { release(); }
 });
@@ -323,10 +329,9 @@ test("длинное название и материалы не вытесня�
 test("touch: документы, карточка и меню работают при касании и смене ориентации", async ({ page, isMobile }, info) => {
   test.skip(!isMobile, "Контексты с настоящим touch");
   await login(page);
-  await page.getByLabel("Меню", { exact: true }).tap();
-  await page.getByRole("button", { name: "Документы", exact: true }).tap();
-  const documents = page.getByRole("dialog", { name: "Документы" });
-  await documents.locator(".document-tasks button").first().tap();
+  await page.getByRole("button", { name: "Доска строительства", exact: true }).tap();
+  const documents = page.getByRole("region", { name: "Доска строительства" });
+  await documents.locator(".workspace-task").first().tap();
   await expect(page.locator("#task-title")).toBeVisible();
   for (const name of ["Материалы", "Обсуждение", "История", "Задача"]) {
     await page.getByRole("tab", { name: new RegExp(`^${name}`) }).tap();
@@ -335,11 +340,11 @@ test("touch: документы, карточка и меню работают �
   await page.getByRole("button", { name: "Закрыть", exact: true }).tap();
   await expect(documents).toBeVisible();
   await page.setViewportSize({ width: 844, height: 390 });
-  await documents.locator(".document-tasks button").first().scrollIntoViewIfNeeded();
+  await documents.locator(".workspace-task").first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("touch-documents-landscape.png") });
-  await documents.getByRole("button", { name: "Закрыть документы" }).tap();
+  await page.getByRole("button", { name: "Карта", exact: true }).tap();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByLabel("Меню", { exact: true }).tap();
+  await page.locator(".profile-menu > summary").tap();
   await expect(page.getByRole("button", { name: "Аккаунт и настройки", exact: true })).toBeVisible();
 });
 
@@ -348,9 +353,9 @@ test("документы доступны на низком экране при 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await login(page);
   await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; });
-  await menu(page, "Документы");
-  const dialog = page.getByRole("dialog", { name: "Документы" });
-  const task = dialog.locator(".document-tasks button").first();
+  await page.getByRole("button", { name: "Доска строительства", exact: true }).click();
+  const dialog = page.getByRole("region", { name: "Доска строительства" });
+  const task = dialog.locator(".workspace-task").first();
   await expect(task).toBeVisible();
   await task.scrollIntoViewIfNeeded();
   const box = (await task.boundingBox())!;

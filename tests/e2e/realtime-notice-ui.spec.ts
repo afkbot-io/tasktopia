@@ -67,7 +67,7 @@ test('real MCP notices coalesce, leave compact map space and preserve their late
     const viewport=page.viewportSize()!,mobile=viewport.width<=600;
     if(info.project.use.isMobile)expect(viewport.width).toBeLessThan(500);
     await expect(visible).toHaveCount(mobile?1:3);
-    const latest=cards.last(),box=(await latest.boundingBox())!,toolbar=(await page.locator('.map-toolbar').boundingBox())!,nav=(await page.locator('.map-level-nav').boundingBox())!;
+    const latest=cards.last(),box=(await latest.boundingBox())!,toolbar=(await page.locator('.workspace-header').boundingBox())!,nav=(await page.locator('.map-level-nav').boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(toolbar.y+toolbar.height);
     expect(box.y+box.height).toBeLessThan(nav.y);
     const close=(await latest.getByRole('button',{name:'Закрыть уведомление'}).boundingBox())!;

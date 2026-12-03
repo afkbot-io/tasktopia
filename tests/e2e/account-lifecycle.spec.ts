@@ -6,7 +6,7 @@ test("password change, recovery and fresh login work through the UI", async ({ p
   const registered = await page.request.post("/api/auth/register", { data: { email, name: "Хранитель", password: "old-password-123", passwordConfirmation: "old-password-123", countryName: "Мир хранителя", cityName: "Город хранителя" } });
   expect(registered.ok()).toBe(true);
   await page.goto("/");
-  await page.getByLabel("Меню", { exact: true }).click();
+  await page.locator(".profile-menu > summary").click();
   await page.getByRole("button", { name: "Аккаунт и настройки" }).click();
   await page.getByLabel("Текущий пароль", { exact: true }).fill("wrong-password");
   await page.getByLabel("Новый пароль", { exact: true }).fill("new-password-123");
@@ -19,7 +19,7 @@ test("password change, recovery and fresh login work through the UI", async ({ p
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Пароль", { exact: true }).fill("new-password-123");
   await page.getByRole("button", { name: "Открыть страну" }).click();
-  await page.getByLabel("Меню", { exact: true }).click();
+  await page.locator(".profile-menu > summary").click();
   await page.getByRole("button", { name: "Аккаунт и настройки" }).click();
   await page.getByLabel("Текущий пароль", { exact: true }).fill("new-password-123");
   await page.getByText("Резервные коды восстановления", { exact: true }).click();

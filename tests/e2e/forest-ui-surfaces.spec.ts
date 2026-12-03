@@ -9,7 +9,7 @@ async function audit(page: Page, selector: string) {
   expect(await page.locator(selector).first().evaluate(el => el.scrollWidth <= el.clientWidth + 1), `${selector}: горизонтальная прокрутка`).toBe(true);
 }
 async function menu(page: Page, label: string) {
-  await page.getByLabel("Меню", { exact: true }).click();
+  await page.locator(".profile-menu > summary").click();
   await page.getByRole("button", { name: label, exact: true }).click();
 }
 
@@ -29,13 +29,13 @@ for (const width of [320, 390, 768, 1440]) test(`все основные пан�
   await page.request.post("/api/auth/login", { data: { email: "demo@tasktopia.local", password: "tasktopia-demo" } });
   await page.goto("/");
   await expect(page.locator(".planet-atlas")).toHaveAttribute("data-planet-ready", "true");
-  await audit(page, ".map-toolbar");
-  await page.getByLabel("Меню", { exact: true }).focus();
+  await audit(page, ".workspace-header");
+  await page.locator(".profile-menu > summary").focus();
   await page.keyboard.press("Enter");
-  await audit(page, ".world-menu .game-popover-panel");
+  await audit(page, ".profile-menu .game-popover-panel");
   await page.screenshot({ path: info.outputPath("menu.png") });
   await page.keyboard.press("Escape");
-  await expect(page.locator(".world-menu")).not.toHaveAttribute("open", "");
+  await expect(page.locator(".profile-menu")).not.toHaveAttribute("open", "");
 
   await menu(page, "Аккаунт и настройки");
   await audit(page, ".settings-panel");
@@ -56,7 +56,7 @@ for (const width of [320, 390, 768, 1440]) test(`все основные пан�
 
   await openMapCity(page);
   await expect(page.locator(".world-canvas")).toHaveAttribute("data-city-scene-commit", "atomic");
-  await audit(page, ".map-toolbar");
+  await audit(page, ".workspace-header");
   await page.locator(".header-city").click();
   await expect(page.locator(".city-directory .plan-row button").first()).toBeVisible();
   await audit(page, ".city-directory");
@@ -74,13 +74,13 @@ for (const width of [320, 390, 768, 1440]) test(`все основные пан�
   await page.screenshot({ path: info.outputPath("development.png") });
   await page.keyboard.press("Escape");
 
-  await menu(page, "Документы");
-  await expect(page.locator(".document-tasks button").first()).toBeVisible();
-  await audit(page, ".city-documents");
+  await page.getByRole("button", { name: "Доска строительства", exact: true }).click();
+  await expect(page.locator(".workspace-task").first()).toBeVisible();
+  await audit(page, ".project-workspace");
   await page.screenshot({ path: info.outputPath("documents.png") });
   await page.getByRole("button", { name: "Сводка", exact: true }).click();
-  await audit(page, ".city-documents");
-  await page.keyboard.press("Escape");
+  await audit(page, ".project-workspace");
+  await page.getByRole("button", { name: "Карта", exact: true }).click();
 
   await page.getByLabel("Поиск здания по номеру или названию").fill("1");
   await page.locator(".task-search-results button").first().click();

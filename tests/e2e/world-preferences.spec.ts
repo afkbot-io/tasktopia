@@ -36,16 +36,15 @@ test('мобильные настройки работают при недост
   Storage.prototype.setItem=function(k,v){if(k.startsWith('tasktopia:world-preferences:'))throw new DOMException('Blocked','SecurityError');set.call(this,k,v);};
  });
  await login(page);await expect(page.locator('.push-card-compact')).toBeVisible();
- await page.locator('.world-menu > summary').click();await preferences(page).locator('> summary').click();
+ await preferences(page).locator('> summary').click();
  await preferences(page).getByLabel('Детализация').selectOption('ECONOMY');await expect(page.locator('html')).toHaveAttribute('data-world-quality','ECONOMY');
  const box=(await preferences(page).locator('.map-legend-panel').boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(390);
- const menu=(await page.locator('.world-menu > .game-popover-panel').boundingBox())!;
- expect(menu.y+menu.height).toBeLessThanOrEqual(700);
+ expect(box.y+box.height).toBeLessThanOrEqual(700);
  await preferences(page).getByLabel('Уменьшить движение').check();await expect(page.locator('html')).toHaveAttribute('data-world-motion','REDUCED');
- const accessibility=await new AxeBuilder({page}).include('.world-menu').analyze();
+ const accessibility=await new AxeBuilder({page}).include('.workspace-map-actions').analyze();
  expect(accessibility.violations.filter(v=>v.impact==='serious'||v.impact==='critical').map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)}))).toEqual([]);
  await page.screenshot({path:info.outputPath('mobile-preferences.png')});
- await page.locator('.world-menu > summary').click();await city(page);await expect(world(page)).toHaveAttribute('data-animation-active','false');
+ await page.keyboard.press('Escape');await city(page);await expect(world(page)).toHaveAttribute('data-animation-active','false');
  await expect(world(page)).toHaveAttribute('data-frame-limit','30');
 });
 

@@ -1,3 +1,4 @@
+import { projectStatusLabel } from "../../shared/project-lifecycle";
 import { selectCountrySession } from "../country-selection";
 import { useEffect, useRef, useState } from "react";
 import type { BootstrapDto, CountryRole } from "../../shared/contracts";
@@ -10,12 +11,15 @@ const roleLabel: Record<CountryRole, string> = {
   VIEWER: "Наблюдатель",
 };
 
-export function CountrySwitcher({ bootstrap, onClose, onBootstrap, onCities, onManage }: {
+export function CountrySwitcher({ bootstrap, onClose, onBootstrap, onCities, onManage, onCreate, onLifecycle, onDelete }: {
   bootstrap: BootstrapDto;
   onClose: () => void;
   onBootstrap: (bootstrap: BootstrapDto) => void;
   onCities: () => void;
   onManage: () => void;
+  onCreate: () => void;
+  onLifecycle: () => void;
+  onDelete: () => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [pendingId, setPendingId] = useState("");
@@ -70,7 +74,7 @@ export function CountrySwitcher({ bootstrap, onClose, onBootstrap, onCities, onM
         onClick={() => void selectCountry(country.id)}
       >
         <span className="country-switcher-seal">{country.name.slice(0, 1).toUpperCase()}</span>
-        <span><strong>{country.name}</strong><small>{roleLabel[country.role]} · {country.memberCount} чел.</small></span>
+        <span><strong>{country.name}</strong><small>{country.status ? projectStatusLabel[country.status] : roleLabel[country.role]}</small></span>
         {country.id === bootstrap.country.id && <i aria-hidden="true">✓</i>}
         {pendingId === country.id && <i aria-label="Открываем страну">…</i>}
       </button>)}
@@ -78,6 +82,9 @@ export function CountrySwitcher({ bootstrap, onClose, onBootstrap, onCities, onM
     <div className="country-switcher-actions">
       <button type="button" className="country-plan-action" onClick={onCities}>Города</button>
       <button type="button" onClick={onManage}>Паспорт страны</button>
+      <button type="button" onClick={onCreate}>Новая страна</button>
+      {bootstrap.countryRole === "OWNER" && <button type="button" onClick={onLifecycle}>Статус страны</button>}
+      {bootstrap.countryRole === "OWNER" && bootstrap.countries.length > 1 && <button type="button" onClick={onDelete}>Удалить страну</button>}
     </div>
   </div>;
 }

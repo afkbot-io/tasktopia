@@ -125,7 +125,7 @@ test("shared number atlas survives warm return and is released on logout", async
     "The shared numeric page stays within 1MiB RGBA at the existing glyph density").toBeLessThanOrEqual(512 * 512);
   await openMapPlanet(page); await openMapCity(page);
   await expect(page.locator(".map-level-transition")).toHaveCount(0); expect(await painted()).toBe(initial);
-  await page.getByLabel("Меню", { exact: true }).click();
+  await page.locator(".profile-menu > summary").click();
   await page.getByRole("button", { name: "Аккаунт и настройки", exact: true }).click();
   await page.getByRole("button", { name: "Выйти из аккаунта", exact: true }).click();
   await expect(page.locator(".world-canvas")).toHaveCount(0);

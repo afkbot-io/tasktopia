@@ -1,6 +1,8 @@
+import type { ProjectLifecycle, ProjectStatus } from "./project-lifecycle";
+
 export type TaskStatus = "PLANNING" | "STARTED" | "IN_PROGRESS" | "TESTING" | "COMPLETED";
 export type DistrictStatus = "PLANNED" | "ACTIVE" | "COMPLETED" | "ABANDONED";
-export type CityStatus = "ACTIVE" | "ARCHIVED";
+export type CityStatus = ProjectStatus;
 export type TaskPriority = "LOW" | "NORMAL" | "HIGH" | "CRITICAL";
 export type WorkItemType = "TASK" | "BUG" | "RELEASE" | "HOTFIX";
 export type TaskDefectStatus = "OPEN" | "IN_PROGRESS" | "VERIFYING" | "FIXED";
@@ -13,16 +15,16 @@ export type SurfaceKind = "SIDEWALK" | "PATH" | "DRIVEWAY" | "SHOULDER" | "CROSS
 export type WorldFeatureKind = "CITY_SIGN" | "BUS_STOP" | "SERVICE_STATION" | "ROADSIDE_DECOR" | "PARK" | "GROVE" | "RUIN" | "LANDMARK" | "COUNTRY_ARCHIVE" | "AIRPORT" | "TASK_CONTINUATION";
 export type CardinalOrientation = "N" | "E" | "S" | "W";
 export type CountryRole = "OWNER" | "MEMBER" | "VIEWER";
-export type McpScope = "country:read" | "cities:write" | "districts:write" | "tasks:read" | "tasks:write" | "comments:write";
+export type McpScope = "country:read" | "country:write" | "cities:write" | "districts:write" | "tasks:read" | "tasks:write" | "comments:write";
 export const MCP_SCOPES: readonly McpScope[] = [
-  "country:read", "cities:write", "districts:write", "tasks:read", "tasks:write", "comments:write",
+  "country:read", "country:write", "cities:write", "districts:write", "tasks:read", "tasks:write", "comments:write",
 ];
 export const MCP_READ_SCOPES: readonly McpScope[] = ["country:read", "tasks:read"];
 
 export type Cell = { x: number; y: number };
 export type Rect = { minX: number; minY: number; maxX: number; maxY: number };
 
-export type CountryDto = {
+export type CountryDto = ProjectLifecycle & {
   id: string;
   name: string;
   description: string;
@@ -60,7 +62,7 @@ export type CountryMemberDto = {
 
 export type AccountRefDto = { id: string; email: string; name: string };
 
-export type CityDto = {
+export type CityDto = ProjectLifecycle & {
   id: string;
   name: string;
   description: string;

@@ -1,5 +1,5 @@
 import type { Db, Row } from "./db";
-import { DomainError } from "./app-service";
+import { DomainError } from "./domain-error";
 import { isExactCursorTimestamp } from "./task-collection-read";
 import type { CityAlbumItem, CityAlbumPageDto, CityDevelopmentFacts } from "../shared/city-album";
 import { CITY_ALBUM_EVENT_TYPES } from "../shared/city-album";

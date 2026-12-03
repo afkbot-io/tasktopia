@@ -6,7 +6,7 @@ import { PushNotificationCard } from "./PushNotificationCard";
 import { useDialogFocus } from "../use-dialog-focus";
 
 const scopeLabels: Record<McpScope, string> = {
-  "country:read": "Читать страну", "cities:write": "Создавать города", "districts:write": "Управлять районами",
+  "country:read": "Читать страну", "country:write": "Создавать страны и менять их статус", "cities:write": "Создавать города", "districts:write": "Управлять районами",
   "tasks:read": "Читать задачи", "tasks:write": "Изменять задачи", "comments:write": "Добавлять комментарии",
 };
 
@@ -24,8 +24,8 @@ export function TokenPanel({ bootstrap, initialSection, onClose, onAccountChange
   const [tokens, setTokens] = useState<McpTokenDto[]>([]);
   const [secret, setSecret] = useState<string | null>(null);
   const [tokenName, setTokenName] = useState("Tasktopia MCP");
-  const allowedScopes = bootstrap.countryRole === "VIEWER" ? MCP_READ_SCOPES : MCP_SCOPES;
-  const [scopes, setScopes] = useState<McpScope[]>([...allowedScopes]);
+  const allowedScopes = bootstrap.countryRole === "VIEWER" ? MCP_READ_SCOPES : MCP_SCOPES.filter(scope => bootstrap.countryRole === "OWNER" || scope !== "country:write");
+  const [scopes, setScopes] = useState<McpScope[]>(allowedScopes.filter(scope => scope !== "country:write"));
   const [expiresInDays, setExpiresInDays] = useState<30 | 90 | 365>(90);
   const [accountName, setAccountName] = useState(bootstrap.user.name);
   const [pending, setPending] = useState(false);

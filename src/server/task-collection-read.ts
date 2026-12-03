@@ -1,5 +1,5 @@
 import type { Db, Row } from "./db";
-import { DomainError } from "./app-service";
+import { DomainError } from "./domain-error";
 import type { TaskCollection } from "../shared/task-read-contracts";
 
 export type CollectionOrder = "asc" | "desc";

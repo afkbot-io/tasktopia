@@ -6,7 +6,6 @@ import { WorldDigest } from "./components/WorldDigest";
 import { MapDependencies } from "./components/MapDependencies";
 import type { MapDependencySelection } from "./map-dependencies";
 import { MapAttention, type MapAttentionSelection } from "./components/MapAttention";
-import { MapLegend } from "./components/MapLegend";
 import { DistrictPlans } from "./components/DistrictPlans";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import type { BootstrapDto, BuildingEventContext, CityDto, RealtimeEvent, TaskSearchResultDto, TaskResolutionDto, WorldFeatureDto } from "../shared/contracts";
@@ -23,7 +22,9 @@ import { TaskSearch } from "./components/TaskSearch";
 import { GamePopover } from "./components/GamePopover";
 import { MapLevelNav, type MapLevel } from "./components/MapLevelNav";
 import { MapLevelTransition } from "./components/MapLevelTransition";
-import { ProfilePresence } from "./components/ProfilePresence";
+import { WorkspaceHeader } from "./components/WorkspaceHeader";
+import { ProjectManagement } from "./components/ProjectManagement";
+import "./components/project-workspace.css";
 import { createAtlasTransition, withAtlasTransitionPhase, type AtlasTransition } from "./atlas-navigation-transition";
 import { createAtlasWheelNavigation } from "./atlas-zoom-navigation";
 import { acknowledgeMapInvalidations, enqueueMapInvalidation, eventInvalidation, type MapInvalidation } from "./map-invalidation";
@@ -39,7 +40,7 @@ import { CoalescedRefresh } from "./coalesced-refresh";
 import { WorldPreferences } from "./components/WorldPreferences";
 import { WorldAmbientLighting } from "./components/WorldAmbientLighting";
 import { bindCityAudioLifecycle, playCitySound, silenceCityAudio } from "./city-audio";
-import { AppNavigation, type NavigationView } from './app-navigation';
+import { AppNavigation, readWorkspaceView, type NavigationView, type WorkspaceView } from './app-navigation';
 import type { CityViewState } from './city-view-state';
 import { acceptsCityNavigationPose } from './city-navigation-pose';
 import type { TaskCardDto } from '../shared/task-read-contracts';
@@ -50,7 +51,7 @@ import { createPreloadedComponent } from './preloaded-component';
 
 const { Component: WorldCanvas, preload: loadWorldRenderer } = createPreloadedComponent<ComponentProps<typeof import("./components/WorldCanvas").WorldCanvas>>(() => import("./components/WorldCanvas").then(module => ({ default: module.WorldCanvas })));
 const PlanetAtlasCanvas = lazy(() => import("./components/PlanetAtlasCanvas").then((module) => ({ default: module.PlanetAtlasCanvas })));
-const CityDocuments = lazy(() => import("./components/CityDocuments").then(module => ({ default: module.CityDocuments })));
+const ProjectWorkspace = lazy(() => import("./components/ProjectWorkspace").then(module => ({ default: module.ProjectWorkspace })));
 const CityDevelopmentPanel = lazy(() => import("./components/CityDevelopmentPanel").then(module => ({ default: module.CityDevelopmentPanel })));
 const CityAlbum = lazy(() => import('./components/CityAlbum').then(module => ({ default: module.CityAlbum })));
 const { Component: TaskModal, preload: loadTaskModal } = createPreloadedComponent<ComponentProps<typeof import("./components/TaskModal").TaskModal>>(() => import("./components/TaskModal").then(module => ({ default: module.TaskModal })));
@@ -146,8 +147,8 @@ export function App() {
   const [attention, setAttention] = useState<MapAttentionSelection>({ scope: "", ids: [], active: false });
   const [dependencyTask, setDependencyTask] = useState<{ scope: string; id: string }>();
   const [dependencyData, setDependencyData] = useState<{ scope: string; selection?: MapDependencySelection }>({ scope: "" });
-  const [documentsOpen, setDocumentsOpen] = useState(false);
-  const closeDocuments = useCallback(() => setDocumentsOpen(false), []);
+  const [workspace, setWorkspace] = useState<WorkspaceView>(() => readWorkspaceView(new URL(location.href).searchParams.get("workspace")));
+  const [management, setManagement] = useState<{ action: "country" | "city" | "sprint" | "lifecycle" | "delete"; city?: CityDto }>();
   const [developmentOpen, setDevelopmentOpen] = useState(false);
   const [albumOpen, setAlbumOpen] = useState(false);
   const closeAlbum = useCallback(() => setAlbumOpen(false), []);
@@ -186,21 +187,21 @@ export function App() {
   const navigationView = useCallback((): NavigationView | null => {
     if (!countryId) return null;
     const city = mapMode === 'CITY' ? focusCity ?? bootstrap?.initialCity : null;
-    return { countryId, cityId: city?.id ?? null, mode: city ? 'CITY' : 'PLANET',
+    return { countryId, workspace, cityId: city?.id ?? null, mode: city ? 'CITY' : 'PLANET',
       cityView: city ? cityViewMemory.get(countryId + ':' + city.id) : undefined,
       planetView: planetViewMemory.get('last') };
-  }, [countryId, mapMode, focusCity, bootstrap?.initialCity, cityViewMemory, planetViewMemory]);
+  }, [countryId, workspace, mapMode, focusCity, bootstrap?.initialCity, cityViewMemory, planetViewMemory]);
   const cameraAuthenticationEpoch = renderedAuthenticationEpoch;
   const rememberCityView = useCallback((view: CityViewState, meta?: { source: 'interaction' | 'cleanup'; restoreToken?: number }) => {
     const city = focusCity ?? bootstrap?.initialCity;
-    if (!countryId || !city || meta?.source === 'cleanup' && navigationRestoringRef.current) return;
+    if (workspace !== 'map' || !countryId || !city || meta?.source === 'cleanup' && navigationRestoringRef.current) return;
     const current: NavigationView = { countryId, cityId: city.id, mode: 'CITY' };
     const scope = current.countryId + ':' + current.cityId;
     if (eventCountryRef.current !== countryId || !acceptsCityNavigationPose(cameraAuthenticationEpoch, meta?.restoreToken, authenticationEpochRef.current, cityRestoreTokensRef.current.get(scope))) return;
     cityViewMemory.delete(scope); cityViewMemory.set(scope, view);
     while (cityViewMemory.size > 20) cityViewMemory.delete(cityViewMemory.keys().next().value!);
     if (!navigationRestoringRef.current) navigation.pose({ ...current, cityView: view });
-  }, [countryId, focusCity, bootstrap?.initialCity, cityViewMemory, navigation, cameraAuthenticationEpoch]);
+  }, [workspace, countryId, focusCity, bootstrap?.initialCity, cityViewMemory, navigation, cameraAuthenticationEpoch]);
   const rememberPlanetNavigation = useCallback((view: PlanetViewState) => {
     rememberPlanetView(view);
     const current = navigationView();
@@ -268,7 +269,7 @@ export function App() {
     setFocusCity(null); setFocusTask(null); setPreparedCityScene(null); setRetainedCityKey(null);
     setSelectedTask(null); setSelectedSite(null); setSelectedArchiveRecord(null);
     setTokensOpen(false); setDirectoryOpen(false); setDirectoryFocus(undefined); setCountryMenuOpen(false); setCountryDialog(null);
-    setDocumentsOpen(false); setDevelopmentOpen(false); setAlbumOpen(false); setSelectedTransportRoute(undefined);
+    setWorkspace('map'); setManagement(undefined); setDevelopmentOpen(false); setAlbumOpen(false); setSelectedTransportRoute(undefined);
     setAttention({ scope: '', ids: [], active: false }); setDependencyTask(undefined); setDependencyData({ scope: '' }); setNotices([]);
     eventCountryRef.current = undefined; lastWorldEventIdRef.current = 0;
     clearMapSceneCaches(); clearTaskDetailCache(); clearPlanetAtlasCache(); silenceCityAudio();
@@ -372,7 +373,6 @@ export function App() {
     setCountryMenuOpen(false);
     setDirectoryOpen(false);
     setDirectoryFocus(undefined);
-    setDocumentsOpen(false);
     setDevelopmentOpen(false);
   }, [taskCardFocus]);
 
@@ -577,6 +577,7 @@ export function App() {
       if (!bootstrap || sessionState !== 'AUTHENTICATED') return;
       taskCardFocus.cancel();
       const state = navigation.restore(event.state), query = taskResolutionQuery(new URL(location.href));
+      setWorkspace(readWorkspaceView(state?.view.workspace ?? new URL(location.href).searchParams.get("workspace")));
       restoredTaskRef.current = state?.task?.id ?? null;
       const request = ++navigationRequestRef.current, restoreEpoch = ++navigationRestoreEpochRef.current, epoch = authenticationEpochRef.current;
       navigationRestoringRef.current = true; mapTransitionAbortRef.current?.abort(); setMapTransition(null);
@@ -771,80 +772,73 @@ export function App() {
   const effectiveMapMode = mapMode;
   const headerCity = effectiveMapMode === "CITY" ? activeCity : null;
   return <main className="app-shell grid h-full grid-rows-[auto_minmax(0,1fr)]">
-    <header className="app-header map-toolbar" aria-label="Навигация по миру" onClickCapture={event => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      const trigger = target.closest('button, summary');
-      if (!trigger || trigger.closest('.game-popover-panel, .map-legend-panel, .country-switcher, .task-search-results, [data-map-catalog]')) return;
-      for (const panel of event.currentTarget.querySelectorAll<HTMLDetailsElement>('details[open]')) {
-        if (!panel.contains(trigger)) panel.open = false;
-      }
-      if (!trigger.closest('.country-title-button')) setCountryMenuOpen(false);
-      if (!trigger.closest('.header-city')) setDirectoryOpen(false);
+    <WorkspaceHeader view={workspace} onView={next => {
+      if (next === workspace) return;
+      cancelPendingNavigation();
+      setCountryMenuOpen(false);
+      setDirectoryOpen(false);
       setDevelopmentOpen(false);
-    }}>
-      <div className="map-toolbar-location">
-        <div className="brand-mark hidden shrink-0 xl:flex"><GameIcon name="world" /> TASKTOPIA</div>
-        <div className="relative min-w-0">
-        <button className="country-title-button grid min-w-0 border-0 border-l-0 px-0 text-left xl:border-l xl:border-line xl:pl-5" aria-haspopup="dialog" aria-expanded={countryMenuOpen} onClick={() => { setDirectoryOpen(false); setCountryMenuOpen((value) => !value); }}>
-          <span className="text-xs font-bold tracking-[.08em] text-[var(--ui-muted)]">МИР</span>
-          <strong className="block max-w-[180px] truncate text-sm text-paper md:max-w-[240px]">{bootstrap.country.name}</strong>
-        </button>
-        {countryMenuOpen && <CountrySwitcher bootstrap={bootstrap} onClose={() => setCountryMenuOpen(false)} onBootstrap={next => { if (renderedAuthenticationEpoch === authenticationEpochRef.current) { cancelPendingNavigation(); applyBootstrap(next); } }} onCities={() => { setCountryMenuOpen(false); setDirectoryFocus(undefined); setDirectorySection("cities"); setDirectoryOpen(true); }} onManage={() => { setCountryMenuOpen(false); setCountryDialog("manage"); }} />}
-        </div>
-        {headerCity && <button className="header-city" aria-label={`Районы города ${headerCity.name}`} onClick={() => { setDirectoryFocus({cityId:headerCity.id,districtId:""});setDirectorySection("cities");setDirectoryOpen(value=>!value); }}>
-          <span className="text-xs font-bold tracking-[.08em] text-[var(--ui-muted)]">ГОРОД</span>
-          <strong className="block max-w-[180px] truncate text-sm text-paper">{headerCity.name}<span aria-hidden="true"> ▾</span></strong>
-        </button>}
-      </div>
-
-      <div className="header-search map-toolbar-search">
-        <TaskSearch key={countryId} countryId={bootstrap.country.id} revision={attentionRevision} onSelect={openTaskFromSearch} />
-      </div>
-
-      <div className="map-toolbar-actions">
-        <nav className="flex items-center justify-end gap-1.5" aria-label="Действия карты">
-          <WorldAmbientLighting />
-          {effectiveMapMode === "CITY" && activeCity && <GamePopover label="Фильтры" icon={<GameIcon name="filter" />} activeLabel={attention.scope===`${bootstrap.user.id}:${countryId}:${activeCity.id}`?attention.label:undefined}>
-            <strong>Показать на карте</strong>
-            <MapAttention key={`${bootstrap.user.id}:${countryId}:${activeCity.id}`} userId={bootstrap.user.id} countryId={bootstrap.country.id} cityId={activeCity.id} revision={attentionRevision} onChange={setAttention} onSelectTask={openTaskFromSearch} />
-            <button className="city-development-toggle" onClick={event => { const menu = event.currentTarget.closest("details"); if (menu) menu.open = false; setDevelopmentOpen(value => !value); }} aria-expanded={developmentOpen}>Развитие города</button>
-            <button onClick={event => { const menu = event.currentTarget.closest('details'); if (menu) { menu.open = false; menu.querySelector('summary')?.focus(); } setAlbumOpen(true); }}>Альбом города</button>
-          </GamePopover>}
-          <GamePopover label="Меню" icon={<GameIcon name="menu" />} className="world-menu">
+      setWorkspace(next);
+    }} initial={bootstrap.user.name.slice(0, 1).toUpperCase()} online={online} onSettings={openSettings}
+      location={<>
+        <span className="workspace-brand"><GameIcon name="world" /><span>Tasktopia</span></span>
+        <div className="workspace-country">
+          <button type="button" className="country-title-button" aria-haspopup="dialog" aria-expanded={countryMenuOpen}
+            onClick={() => { setDirectoryOpen(false); setCountryMenuOpen(value => !value); }}>
             <strong>{bootstrap.country.name}</strong>
-            <button onClick={() => {setDirectoryOpen(false);setCountryMenuOpen(true);}}>Выбрать мир</button>
-            <button onClick={() => { setCountryMenuOpen(false);setDirectoryFocus(undefined);setDirectorySection("cities");setDirectoryOpen(true); }}>Города</button>
-            <button onClick={event => { const menu=event.currentTarget.closest("details"); if(menu) {menu.open=false; menu.querySelector("summary")?.focus();} setDirectoryOpen(false);setDevelopmentOpen(false);setDocumentsOpen(true); }}>Документы</button>
-            <button onClick={openArchive}>Архив проекта</button>
-            <button onClick={() => openSettings("mcp")}>Подключить MCP</button>
-            <button onClick={() => openSettings("account")}>Аккаунт и настройки</button>
-            <div className="mobile-menu-tools"><WorldPreferences /><MapLegend /></div>
-            <button onClick={() => {setCountryMenuOpen(false);setCountryDialog("manage");}}>Паспорт страны</button>
-          </GamePopover>
-          <WorldPreferences />
-          <MapLegend />
-          <WorldDigest key={`${bootstrap.user.id}:${countryId}`} userId={bootstrap.user.id} countryId={bootstrap.country.id} revision={revision} onAuthenticationRequired={load} onTask={id => { void openCanonicalTask(new URLSearchParams({ id }).toString()); }} />
-          <ProfilePresence initial={bootstrap.user.name.slice(0, 1).toUpperCase()} online={online} onOpen={() => openSettings("account")} />
-        </nav>
-      </div>
-    </header>
+          </button>
+          {countryMenuOpen && <CountrySwitcher bootstrap={bootstrap} onClose={() => setCountryMenuOpen(false)}
+            onBootstrap={next => { if (renderedAuthenticationEpoch === authenticationEpochRef.current) { cancelPendingNavigation(); applyBootstrap(next); } }}
+            onCities={() => { setCountryMenuOpen(false); setWorkspace("summary"); }}
+            onCreate={() => { setCountryMenuOpen(false); setManagement({action: "country"}); }}
+            onLifecycle={() => { setCountryMenuOpen(false); setManagement({action: "lifecycle"}); }}
+            onDelete={() => { setCountryMenuOpen(false); setManagement({action: "delete"}); }}
+            onManage={() => { setCountryMenuOpen(false); setCountryDialog("manage"); }} />}
+        </div>
+      </>}
+      notifications={<WorldDigest key={`${bootstrap.user.id}:${countryId}`} userId={bootstrap.user.id} countryId={bootstrap.country.id} revision={revision}
+        onAuthenticationRequired={load} onTask={id => { void openCanonicalTask(new URLSearchParams({ id }).toString()); }} />}
+    />
 
-    <section className="map-region" onWheelCapture={event => {
+    <section className="map-region workspace-map" hidden={workspace !== "map"} onWheelCapture={event => {
       if (event.target instanceof Element && event.target.closest("[data-country-control]")) return;
       wheelNavigation.observe({ at: event.timeStamp, deltaY: event.deltaY });
     }}>
-      <Suspense fallback={<div className="app-loading" role="status"><div className="loader-square" /><span>Загружаем карту…</span></div>}>
+      {workspace === "map" && <div className="workspace-map-tools">
+        <div className="workspace-map-location">
+          {headerCity && <button className="header-city" aria-label={`Районы города ${headerCity.name}`} onClick={() => {
+            setDirectoryFocus({cityId: headerCity.id, districtId: ""}); setDirectorySection("cities"); setDirectoryOpen(value => !value);
+          }}><strong>{headerCity.name}</strong><span aria-hidden="true">⌄</span></button>}
+          <button type="button" className="workspace-city-list" onClick={() => {
+            setDirectoryFocus(undefined); setDirectorySection("cities"); setDirectoryOpen(value => !value);
+          }}>Города</button>
+        </div>
+        <div className="workspace-map-search">
+          <TaskSearch key={countryId} countryId={bootstrap.country.id} revision={attentionRevision} onSelect={openTaskFromSearch} />
+        </div>
+        <nav className="workspace-map-actions" aria-label="Действия карты">
+          <WorldAmbientLighting />
+          {effectiveMapMode === "CITY" && activeCity && <>
+            <GamePopover label="Фильтры" icon={<GameIcon name="filter" />} activeLabel={attention.scope===`${bootstrap.user.id}:${countryId}:${activeCity.id}`?attention.label:undefined}>
+              <MapAttention key={`${bootstrap.user.id}:${countryId}:${activeCity.id}`} userId={bootstrap.user.id} countryId={bootstrap.country.id} cityId={activeCity.id} revision={attentionRevision} onChange={setAttention} onSelectTask={openTaskFromSearch} />
+              <button onClick={event => { const menu = event.currentTarget.closest("details"); if (menu) menu.open = false; setDevelopmentOpen(value => !value); }} aria-expanded={developmentOpen}>Развитие города</button>
+              <button onClick={event => { const menu = event.currentTarget.closest("details"); if (menu) menu.open = false; setAlbumOpen(true); }}>Альбом города</button>
+            </GamePopover>
+          </>}
+          <WorldPreferences />
+        </nav>
+      </div>}
+      {workspace === "map" && <Suspense fallback={<div className="app-loading" role="status"><div className="loader-square" /><span>Загружаем карту…</span></div>}>
           {effectiveMapMode === "PLANET" ? <PlanetAtlasCanvas key={countryId + ":" + planetRestoreToken}
             wheelNavigation={wheelNavigation} userId={bootstrap.user.id} activeCountryId={bootstrap.country.id}
             initialFocusCountryId={planetEntryCountryId ?? undefined} refreshToken={planetRevision}
             initialView={planetViewMemory.get("last")} onViewChange={rememberPlanetNavigation}
             onCitySelect={openPlanetCity} onCityIntent={prepareCityIntent}
-          /> : !activeCity ? <div className="world-empty"><div className="empty-square" aria-hidden="true">＋</div><h2>Пока нет городов</h2><p>Создайте первый город через MCP — он сразу появится на планете.</p><button className="primary-button" onClick={() => openSettings("mcp")}>Подключить MCP</button></div> : null}
-      </Suspense>
-      {activeCity && (effectiveMapMode === "CITY" || preparedCityScene !== null || retainedCityKey===`${bootstrap.country.id}:${activeCity.id}`) && <div aria-hidden={effectiveMapMode !== "CITY"} style={{ position:"absolute", inset:0, visibility:effectiveMapMode === "CITY" ? "visible" : "hidden", pointerEvents:effectiveMapMode === "CITY" ? "auto" : "none" }}>
+          /> : !activeCity ? <div className="world-empty"><div className="empty-square" aria-hidden="true">＋</div><h2>Пока нет городов</h2><p>Создайте первый город, чтобы он появился на планете.</p>{bootstrap.countryRole !== "VIEWER" && <button className="primary-button" onClick={() => setManagement({action: "city"})}>Новый город</button>}</div> : null}
+      </Suspense>}
+      {activeCity && (workspace === "map" && effectiveMapMode === "CITY" || preparedCityScene !== null || retainedCityKey===`${bootstrap.country.id}:${activeCity.id}`) && <div aria-hidden={effectiveMapMode !== "CITY"} style={{ position:"absolute", inset:0, visibility:effectiveMapMode === "CITY" ? "visible" : "hidden", pointerEvents:effectiveMapMode === "CITY" ? "auto" : "none" }}>
         <Suspense fallback={<div className="app-loading" role="status">Готовим город…</div>}>
-          <WorldCanvas viewReaderRef={cityViewReaderRef} initialView={cityViewMemory.get(bootstrap.country.id + ':' + activeCity.id)} onViewChange={rememberCityView} restoreView={cityViewRestore?.scope === bootstrap.country.id + ':' + activeCity.id ? cityViewRestore : undefined} onInspectTask={(scope, id) => { void openCanonicalTask(new URLSearchParams({ countryId: scope, id }).toString()); }} selectedTransportRoute={selectedTransportRoute} transportRevision={transportRevision} dependencies={dependencyTask?.scope === dependencyScope && dependencyData.scope === dependencyScope ? dependencyData.selection : undefined} attentionIds={attention.active && attention.scope === `${bootstrap.user.id}:${countryId}:${activeCity?.id}` ? attention.ids : undefined} onDistrictSelect={districtId => { if (activeCity) setDirectoryFocus({ cityId: activeCity.id, districtId }); setDirectorySection("cities"); setDirectoryOpen(true); }} active={effectiveMapMode === "CITY"} key={`${bootstrap.country.id}:${activeCity?.id ?? "world"}`} countryId={bootstrap.country.id} chunkSize={bootstrap.chunkSize} worldManifest={bootstrap.worldManifest} viewBounds={activeCity?.bounds ?? bootstrap.viewBounds} focusCity={activeCity} initialCityScene={preparedCityScene && preparedCityScene.city.id === activeCity?.id ? preparedCityScene : undefined} startAtMinimumScale={Boolean(preparedCityScene && preparedCityScene.city.id === activeCity?.id)} focusTask={focusTask} invalidations={mapInvalidations} onInvalidationsProcessed={acknowledgeCityInvalidations} showDistricts={showDistricts} onTaskSelect={selectVisibleTask} onArchiveSelect={openArchive} onSiteSelect={feature => { setSelectedTask(null); setSelectedSite({ countryId: bootstrap.country.id, feature }); }} onReady={() => {
+          <WorldCanvas viewReaderRef={cityViewReaderRef} initialView={cityViewMemory.get(bootstrap.country.id + ':' + activeCity.id)} onViewChange={rememberCityView} restoreView={cityViewRestore?.scope === bootstrap.country.id + ':' + activeCity.id ? cityViewRestore : undefined} onInspectTask={(scope, id) => { void openCanonicalTask(new URLSearchParams({ countryId: scope, id }).toString()); }} selectedTransportRoute={selectedTransportRoute} transportRevision={transportRevision} dependencies={dependencyTask?.scope === dependencyScope && dependencyData.scope === dependencyScope ? dependencyData.selection : undefined} attentionIds={attention.active && attention.scope === `${bootstrap.user.id}:${countryId}:${activeCity?.id}` ? attention.ids : undefined} onDistrictSelect={districtId => { if (activeCity) setDirectoryFocus({ cityId: activeCity.id, districtId }); setDirectorySection("cities"); setDirectoryOpen(true); }} active={workspace === "map" && effectiveMapMode === "CITY"} key={`${bootstrap.country.id}:${activeCity?.id ?? "world"}`} countryId={bootstrap.country.id} chunkSize={bootstrap.chunkSize} worldManifest={bootstrap.worldManifest} viewBounds={activeCity?.bounds ?? bootstrap.viewBounds} focusCity={activeCity} initialCityScene={preparedCityScene && preparedCityScene.city.id === activeCity?.id ? preparedCityScene : undefined} startAtMinimumScale={Boolean(preparedCityScene && preparedCityScene.city.id === activeCity?.id)} focusTask={focusTask} invalidations={mapInvalidations} onInvalidationsProcessed={acknowledgeCityInvalidations} showDistricts={showDistricts} onTaskSelect={selectVisibleTask} onArchiveSelect={openArchive} onSiteSelect={feature => { setSelectedTask(null); setSelectedSite({ countryId: bootstrap.country.id, feature }); }} onReady={() => {
                   setRetainedCityKey(`${bootstrap.country.id}:${activeCity.id}`);
                   cityReadyResolverRef.current?.();
                   cityReadyResolverRef.current = null;
@@ -884,7 +878,6 @@ export function App() {
       {effectiveMapMode === "CITY" && activeCity && <DistrictPlans key={`${countryId}:${activeCity.id}`} countryId={bootstrap.country.id} cityId={activeCity.id} revision={revision} onSelect={districtId => {
         setDirectoryFocus({ cityId: activeCity.id, districtId }); setDirectorySection("cities"); setDirectoryOpen(true);
       }} />}
-      {documentsOpen && <UiLoadBoundary fallback={<DialogLoadState label="Документы" onClose={closeDocuments} error />}><Suspense fallback={<DialogLoadState label="Загрузка документов" onClose={closeDocuments} />}><CityDocuments key={countryId} countryId={bootstrap.country.id} initialCityId={headerCity?.id} revision={attentionRevision} hidden={Boolean(selectedTask)} onClose={closeDocuments} onTask={selectVisibleTask} /></Suspense></UiLoadBoundary>}
       {directoryOpen && <CityDirectory key={`${countryId}:${directoryFocus?.districtId ?? "general"}`} initialFocus={directoryFocus} bootstrap={bootstrap} refreshToken={revision} initialSection={directorySection} onTaskNavigate={openTaskFromSearch} onClose={() => setDirectoryOpen(false)} onCityFocus={(city) => {
         setDirectoryOpen(false);
         void transitionMap("CITY", { x: .5, y: .5 }, async (signal) => {
@@ -901,6 +894,15 @@ export function App() {
       }} onTaskSelect={selectVisibleTask} onArchiveRecordSelect={setSelectedArchiveRecord} />}
     </section>
 
+    {workspace !== "map" && <UiLoadBoundary fallback={<p role="alert">Не удалось открыть рабочее пространство. <button onClick={() => setWorkspace("map")}>К карте</button></p>}>
+      <Suspense fallback={<p className="workspace-loading" role="status">Открываем рабочее пространство…</p>}>
+        <ProjectWorkspace key={countryId} bootstrap={bootstrap} view={workspace} initialCityId={headerCity?.id} revision={revision + attentionRevision}
+          onTask={id => selectVisibleTask(id, true)} onArchive={setSelectedArchiveRecord} onManage={(action, city) => setManagement({action, city})} />
+      </Suspense>
+    </UiLoadBoundary>}
+    {management && <ProjectManagement bootstrap={bootstrap} action={management.action} city={management.city}
+      onClose={() => setManagement(undefined)} onChanged={() => { setRevision(value => value + 1); setPlanetRevision(value => value + 1); void load().catch(() => undefined); }}
+      onBootstrap={next => { cancelPendingNavigation(); applyBootstrap(next); }} />}
     {albumOpen && activeCity && <UiLoadBoundary fallback={<DialogLoadState label="Альбом города" onClose={closeAlbum} error />}><Suspense fallback={<DialogLoadState label="Альбом города" onClose={closeAlbum} />}><CityAlbum key={`${countryId}:${activeCity.id}`} countryId={bootstrap.country.id} cityId={activeCity.id} cityName={activeCity.name} revision={attentionRevision} onClose={closeAlbum} onAuthenticationRequired={load} onTask={id => { setAlbumOpen(false); void openCanonicalTask(new URLSearchParams({ id }).toString()); }} /></Suspense></UiLoadBoundary>}
     {selectedTask && <UiLoadBoundary key={`${countryId}:${selectedTask}`} fallback={<DialogLoadState label="Задача" onClose={closeTask} error />}><Suspense fallback={<TaskModalFallback onClose={closeTask} />}><TaskModal onTaskReady={recordTaskNavigation} onNavigateTask={id => { void openCanonicalTask(new URLSearchParams({ id }).toString(), Boolean(taskEntry)); }} onAuthenticationRequired={load} key={`${countryId}:${selectedTask}`} countryId={bootstrap.country.id} taskId={selectedTask} revision={taskRevision} onShowDependencies={id => { setDependencyData({ scope: "" }); setDependencyTask({ scope: dependencyScope, id }); closeTask(); }} onClose={closeTask} /></Suspense></UiLoadBoundary>}
     {selectedSite?.countryId === bootstrap.country.id && <SiteHistoryModal feature={selectedSite.feature} onClose={closeSite} />}

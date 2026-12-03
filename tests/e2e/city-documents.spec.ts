@@ -16,43 +16,28 @@ test("documents remain read-only, preserve context across task preview and fit a
   await page.goto("/");
   await openMapCity(page);
   expect(reads).toBe(0);
-  await page.getByLabel("Меню", { exact: true }).click();
-  await page.getByRole("button", { name: "Документы", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Документы" });
-  await expect(dialog.locator(".document-tasks button").first()).toBeVisible();
-  await expect(
-    dialog.getByRole("button", {
-      name: /Взять в работу|Назначить|Создать задачу/,
-    }),
-  ).toHaveCount(0);
-  const district = await dialog
-    .getByRole("combobox", { name: "Район", exact: true })
-    .inputValue();
-  await dialog.locator(".document-tasks button").first().click();
+  const tabs = page.getByRole("navigation", { name: "Рабочее пространство" });
+  await tabs.getByRole("button", { name: "Доска строительства" }).click();
+  const board = page.getByRole("region", { name: "Доска строительства" });
+  const task = board.locator(".workspace-task").first();
+  await expect(task).toBeVisible();
+  await expect(board.getByRole("button", { name: /Взять в работу|Назначить|Создать задачу/ })).toHaveCount(0);
+  const city = await board.getByRole("combobox", { name: "Город" }).inputValue();
+  await task.click();
   await expect(page.locator("#task-title")).toBeVisible();
-  await expect(dialog).toBeHidden();
+  await expect(board).toHaveAttribute("inert", "");
   await page.keyboard.press("Escape");
-  await expect(dialog).toBeVisible();
-  await expect(
-    dialog.getByRole("combobox", { name: "Район", exact: true }),
-  ).toHaveValue(district);
-  await dialog.getByRole("button", { name: "Сводка", exact: true }).click();
-  await expect(dialog.getByText("Готово / всего")).toBeVisible();
+  await expect(board).toBeVisible();
+  await expect(board.getByRole("combobox", { name: "Город" })).toHaveValue(city);
+  await tabs.getByRole("button", { name: "Сводка" }).click();
+  const summary = page.getByRole("region", { name: "Сводка" });
+  await expect(summary.getByRole("heading", { name: "Нагрузка команды" })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  expect(await dialog.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(
-    true,
-  );
-  expect(
-    (
-      await new AxeBuilder({ page })
-        .include(".city-documents")
-        .withTags(["wcag2a", "wcag2aa"])
-        .analyze()
-    ).violations,
-  ).toEqual([]);
-  await page.screenshot({ path: info.outputPath("documents-mobile.png") });
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
+  expect(await summary.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect((await new AxeBuilder({ page }).include(".project-workspace").withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+  await page.screenshot({ path: info.outputPath("summary-mobile.png") });
+  await tabs.getByRole("button", { name: "Карта", exact: true }).click();
+  await expect(summary).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 test("document failure retries without stale rows and empty attention is explicit", async ({
@@ -65,9 +50,8 @@ test("document failure retries without stale rows and empty attention is explici
   await page.route("**/api/city-report?*", (r) =>
     r.fulfill({ status: 503, json: { message: "unavailable" } }),
   );
-  await page.getByLabel("Меню", { exact: true }).click();
-  await page.getByRole("button", { name: "Документы", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Документы" });
+  await page.getByRole("button", { name: "Сводка", exact: true }).click();
+  const dialog = page.getByRole("region", { name: "Сводка" });
   await expect(dialog.getByRole("alert")).toBeVisible();
   await page.route("**/api/city-report?*", (r) =>
     r.fulfill({
@@ -87,15 +71,7 @@ test("document failure retries without stale rows and empty attention is explici
     }),
   );
   await dialog.getByRole("button", { name: "Повторить" }).click();
-  await expect(
-    dialog.getByText("В этом разделе пока нет задач."),
-  ).toBeVisible();
-  await dialog
-    .getByRole("button", { name: "Требует внимания", exact: true })
-    .click();
-  await expect(
-    dialog.getByText("Нет объектов, требующих внимания."),
-  ).toBeVisible();
+  await expect(dialog.getByText("В выбранном разделе таких задач нет.")).toBeVisible();
 });
 
 test("world inspection has no work mutation controls or requests", async ({ page }) => {
@@ -108,7 +84,7 @@ test("world inspection has no work mutation controls or requests", async ({ page
   await page.goto("/");
   await page.locator(".country-title-button").click();
   const switcher = page.getByRole("dialog", { name: "Выбор страны" });
-  await expect(switcher.getByRole("button", { name: /Новая страна|Редактировать/ })).toHaveCount(0);
+  await expect(switcher.getByRole("button", { name: "Новая страна" })).toBeVisible();
   await switcher.getByRole("button", { name: "Паспорт страны" }).click();
   const passport = page.locator(".country-government-dialog");
   await expect(passport.getByRole("heading", { name: "Правительство" })).toBeVisible();
@@ -117,7 +93,8 @@ test("world inspection has no work mutation controls or requests", async ({ page
   await expect(passport.getByRole("button", { name: /Сохранить|Удалить|Назначить|Исключить|Перегенерировать/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.locator(".country-title-button").click();
-  await switcher.getByRole("button", { name: "Города", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Города", exact: true }).click();
   await expect(page.locator(".city-directory")).toBeVisible();
   await expect(page.locator(".plan-delete")).toHaveCount(0);
   expect(writes).toEqual([]);
@@ -138,10 +115,46 @@ test("a shrinking queue returns to an existing page", async ({ page }) => {
     } });
   });
   await page.goto("/");
-  await page.getByLabel("Меню", { exact: true }).click();
-  await page.getByRole("button", { name: "Документы", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Документы" });
+  await page.getByRole("button", { name: "Сводка", exact: true }).click();
+  const dialog = page.getByRole("region", { name: "Сводка" });
   await dialog.getByRole("button", { name: "Далее", exact: true }).click();
-  await expect(dialog.getByText("Объекты 1–1 из 1")).toBeVisible();
+  await expect(dialog.getByText("Последний объект")).toBeVisible();
   expect(offsets.slice(-2)).toEqual(["50", "0"]);
+});
+
+test("owner creates a country, city and active sprint, then archives the city with an outcome", async ({page}) => {
+  const account = `workspace-${crypto.randomUUID()}@example.test`;
+  const registration = await page.request.post("/api/auth/register", {data: {
+    email: account, name: "Проверка рабочего пространства", password: "workspace-proof123", passwordConfirmation: "workspace-proof123",
+    countryName: "Начальный проект", cityName: "Первый город",
+  }});
+  expect(registration.ok()).toBe(true);
+  await page.goto("/");
+  await page.locator(".country-title-button").click();
+  await page.getByRole("button", {name: "Новая страна", exact: true}).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Название").fill("Атута QA");
+  await dialog.getByRole("button", {name: "Создать", exact: true}).click();
+  await expect(page.locator(".country-title-button")).toContainText("Атута QA");
+  await page.getByRole("button", {name: "Сводка", exact: true}).click();
+  await page.getByRole("button", {name: "Новый город", exact: true}).click();
+  await dialog.getByLabel("Название").fill("IV квартал 2026");
+  await dialog.getByRole("button", {name: "Создать", exact: true}).click();
+  await expect(dialog).toHaveCount(0, {timeout: 30000});
+  const summary = page.getByRole("region", {name: "Сводка"});
+  await summary.getByLabel("Город").selectOption({label: "IV квартал 2026"});
+  await summary.getByRole("button", {name: "Новый спринт", exact: true}).click();
+  await dialog.getByLabel("Название").fill("Декабрь 2026");
+  await dialog.getByLabel("Последний день").fill("2026-12-31");
+  await dialog.getByLabel("Сделать активным").check();
+  await dialog.getByRole("button", {name: "Создать", exact: true}).click();
+  await expect(summary.getByRole("option", {name: "Декабрь 2026 · активный"})).toHaveCount(1, {timeout: 30000});
+  await summary.getByRole("button", {name: "Статус города", exact: true}).click();
+  await dialog.getByLabel("Статус").selectOption("COMPLETED");
+  await dialog.getByLabel("Итог работы").fill("Итоги спринта проверены.");
+  await dialog.getByRole("button", {name: "Сохранить", exact: true}).click();
+  await summary.getByRole("button", {name: "Архив", exact: true}).click();
+  await expect(summary.getByText("Итоги спринта проверены.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", {name: "Сводка", exact: true})).toHaveAttribute("aria-current", "page");
 });
