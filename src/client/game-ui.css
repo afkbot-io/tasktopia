@@ -430,7 +430,6 @@ button:focus-visible,summary:focus-visible,a:focus-visible,[role="button"]:focus
 .planet-city-label text,.planet-country-label text { fill:var(--ui-text);font-family:var(--ui-font); }
 .planet-city-label:hover rect,.planet-city-label:focus rect { fill:var(--ui-selected);stroke:var(--ui-accent); }
 @media(max-width:600px) {
- .task-search-results { top:calc(64px + env(safe-area-inset-top)); }
  .realtime-notices { top:calc(68px + env(safe-area-inset-top)); }
  .realtime-notice:not(:last-child) { display:none; }
  .realtime-notice { grid-template-columns:14px minmax(0,1fr) 44px;align-items:center;gap:8px;min-height:60px;padding:8px; }

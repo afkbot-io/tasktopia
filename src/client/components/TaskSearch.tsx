@@ -7,7 +7,7 @@ const statusLabel: Record<TaskSearchResultDto["status"], string> = {
   PLANNING: "В плане", STARTED: "В работе", IN_PROGRESS: "В работе", TESTING: "Приёмка", COMPLETED: "Готово",
 };
 
-/** Header search: by task number (#42 or 42) or by title substring. */
+/** Map search by task number (#42 or 42) or title substring. */
 export function TaskSearch({ countryId, revision = 0, onSelect }: { countryId: string; revision?:number; onSelect: (result: TaskSearchResultDto) => void }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);

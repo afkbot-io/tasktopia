@@ -804,7 +804,7 @@ export function App() {
       if (event.target instanceof Element && event.target.closest("[data-country-control]")) return;
       wheelNavigation.observe({ at: event.timeStamp, deltaY: event.deltaY });
     }}>
-      {workspace === "map" && <div className="workspace-map-tools">
+      {workspace === "map" && <div className="workspace-map-tools" data-country-control>
         <div className="workspace-map-location">
           {headerCity && <button className="header-city" aria-label={`Районы города ${headerCity.name}`} onClick={() => {
             setDirectoryFocus({cityId: headerCity.id, districtId: ""}); setDirectorySection("cities"); setDirectoryOpen(value => !value);

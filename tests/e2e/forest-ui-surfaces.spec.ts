@@ -82,8 +82,13 @@ for (const width of [320, 390, 768, 1440]) test(`все основные пан�
   await audit(page, ".project-workspace");
   await page.getByRole("button", { name: "Карта", exact: true }).click();
 
-  await page.getByLabel("Поиск здания по номеру или названию").fill("1");
-  await page.locator(".task-search-results button").first().click();
+  const search = page.getByLabel("Поиск здания по номеру или названию");
+  await search.fill("1");
+  const result = page.getByRole("option").filter({ has: page.getByText("#1", { exact: true }) });
+  await expect(result).toBeVisible();
+  const inputBox = (await search.boundingBox())!;
+  expect((await result.boundingBox())!.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height);
+  await result.click({ timeout: 5000 });
   await expect(page.locator("#task-title")).toBeVisible();
   for (const name of ["Задача", "Материалы", "Обсуждение", "История"]) {
     await page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
