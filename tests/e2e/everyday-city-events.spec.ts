@@ -230,13 +230,14 @@ clockSceneTest('paused scene preparation advances a released renderer frame befo
     expect(before.visible, 'The regression must require an actual camera pan').toBe(false);
     await expect.poll(() => f.host.evaluate(el => {
       const d = (el as HTMLElement).dataset, now = Number(d.roadEventServerNow), start = Number(d.everydayNextStart);
-      return d.ambientAssets === 'ready' && Number.isFinite(now) && Number.isFinite(start) && start > now + 2400;
+      return d.ambientAssets === 'ready' && Number.isFinite(now) && Number.isFinite(start) && start > now + 3500;
     }), { timeout: 15_000, message: 'The real everyday director must publish a future event before the controlled clock pause' }).toBe(true);
     await page.clock.pauseAt(await page.evaluate(() => new Date(Date.now() + 2000).toISOString()));
     const serverNow = Number(await f.host.getAttribute('data-road-event-server-now'));
     const eventStart = Number(await f.host.getAttribute('data-everyday-next-start'));
     expect(Number.isFinite(serverNow) && Number.isFinite(eventStart)).toBe(true);
-    expect(eventStart, 'The selected real event must still be in the future').toBeGreaterThan(serverNow + 400);
+    // Keep room for the delayed RAF after the fixed 400ms preparation.
+    expect(eventStart, 'The selected real event must leave time for the controlled camera preparation').toBeGreaterThan(serverNow + 1000);
     await page.evaluate(() => {
       const target = window as Window & { __qaPanFrameGate?: PanFrameGate };
       const request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;

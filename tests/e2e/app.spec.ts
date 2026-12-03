@@ -193,7 +193,7 @@ test("login, map and MCP token management", async ({ page, context }) => {
 
   await page.locator(".country-title-button").click();
   await expect(countrySwitcher).toBeVisible();
-  await canvas.click({ position: { x: 40, y: 40 } });
+  await canvas.click({ position: { x: 40, y: 100 } });
   await expect(countrySwitcher).toBeHidden();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });

@@ -26,6 +26,7 @@
 .workspace-avatar { position: relative; display: grid; place-items: center; width: 32px; height: 32px; font-size: 15px; font-weight: 850; }
 .profile-menu .game-popover-label { display: none; }
 .workspace-account .profile-menu summary { justify-content: center; padding-inline: 5px; width: 44px; }
+.app-shell:has(.workspace-header .game-popover[open], .workspace-map-tools .game-popover[open]) > .push-card-compact { display: none; }
 .workspace-map { background: #03090f; --workspace-panel-top: 66px; }
 .workspace-map .planet-atlas { background: #03090f; }
 .workspace-map-tools {
@@ -106,7 +107,12 @@
   .workspace-brand span { display: none; }
   .workspace-map-tools { grid-template-columns: minmax(0, 1fr) auto; inset: 6px 6px auto; }
   .workspace-map-search { grid-column: 1 / -1; grid-row: 2; }
-  .workspace-map-actions { grid-column: 2; grid-row: 1; }
+  .workspace-map-actions { grid-column: 2; grid-row: 1; position: relative; }
+  .workspace-map-actions > .game-popover:has(.map-attention) { position: static; }
+  .workspace-map-actions .game-popover-panel:has(> .map-attention) {
+    top: calc(100% + 6px); right: 0;
+    max-height: calc(100dvh - 170px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
   .workspace-map { --workspace-panel-top: 110px; }
   .workspace-map .planet-sector-select { top: var(--workspace-panel-top); }
   .workspace-map .world-preferences .map-legend-panel { top: calc(152px + env(safe-area-inset-top)); max-height: calc(100dvh - 170px); overflow: auto; }

@@ -97,11 +97,6 @@ button:focus-visible,summary:focus-visible,a:focus-visible,[role="button"]:focus
  .game-popover-label { display:none; }
 }
 @media(max-width:600px) {
- .game-popover-panel:has(> .map-attention) {
-  position:fixed;top:calc(62px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));
-  max-height:calc(100dvh - 74px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
-  overflow-y:auto;overscroll-behavior:contain;
- }
  .city-directory { top:10px;right:10px;max-width:calc(100% - 20px);max-height:calc(100% - 86px); }
  .task-inspector-backdrop { padding:0; }
  .task-modal.task-inspector { width:100%;height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));border-width:0;border-radius:0; }
