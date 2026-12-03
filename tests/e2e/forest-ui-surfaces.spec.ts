@@ -79,6 +79,7 @@ for (const width of [320, 390, 768, 1440]) test(`все основные пан�
   await audit(page, ".project-workspace");
   await page.screenshot({ path: info.outputPath("documents.png") });
   await page.getByRole("button", { name: "Сводка", exact: true }).click();
+  await audit(page, ".workspace-table");
   await audit(page, ".project-workspace");
   await page.getByRole("button", { name: "Карта", exact: true }).click();
 

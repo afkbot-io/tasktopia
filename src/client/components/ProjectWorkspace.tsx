@@ -211,7 +211,7 @@ function Dashboard({ data, days, offset, onOffset, onTask }: {
     <section className="workspace-summary-section">
       <h2>Нагрузка команды</h2>
       {data.workload?.length ? <div className="workspace-table" tabIndex={0} role="region" aria-label="Нагрузка по исполнителям">
-        <table><thead><tr><th>Исполнитель</th><th>В работе</th><th>На приёмке</th><th>Открыто, SP</th><th>Внимание</th></tr></thead>
+        <table><thead><tr><th scope="col">Участник</th><th scope="col">В работе</th><th scope="col">Приёмка</th><th scope="col">Открыто, SP</th><th scope="col">Внимание</th></tr></thead>
           <tbody>{data.workload.map(member => <tr key={member.userId ?? "unassigned"}><th scope="row">{member.name ?? "Без исполнителя"}</th>
             <td>{member.working}</td><td>{member.testing}</td><td>{member.openSp}</td><td>{member.attention}</td></tr>)}</tbody>
         </table>
