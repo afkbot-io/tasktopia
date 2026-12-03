@@ -124,7 +124,7 @@ test("mobile viewport keeps controls safe and all map levels accept continuous t
   const cityLongTasks = await measurePinch(city.locator("canvas"), 1.15);
   await expect.poll(async () => Number(await city.getAttribute("data-render-scale"))).toBeGreaterThan(cityScale);
   await expect(page.locator(".header-city")).toBeInViewport();
-  await expect(page.locator(".header-search")).toBeInViewport();
+  await expect(page.getByRole("combobox", { name: "Поиск здания по номеру или названию" })).toBeInViewport();
   await expect(page.locator(".profile-menu > summary")).toBeInViewport();
   if (process.env.MOBILE_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.MOBILE_SCREENSHOT_DIR}/${testInfo.project.name}-city.png` });
 

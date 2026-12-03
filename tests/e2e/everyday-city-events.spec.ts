@@ -317,15 +317,19 @@ for (const targetKind of ['BREAKDOWN', 'WATER'] as const) {
       let targetAttempts=0;
       for (let attempt = 0; attempt < 21 && targetAttempts<3 && seen.size < 1; attempt++) {
         const next = Number(await f.host.getAttribute('data-road-event-next-start')); await seek(page, f.host, next + 300);
-        const kind = (await f.host.getAttribute('data-road-event'))!;
-        const startedAt = Number(await f.host.getAttribute('data-road-event-server-now'));
-        windows.push({attempt,startedAt,kind});
-        if (kind !== targetKind) { await page.clock.fastForward(35000); await page.clock.runFor(100); continue; }
+        const admitted = await safe(f.host);
+        const kind = admitted.roadEvent, startedAt = Number(admitted.roadEventServerNow);
+        windows.push({attempt,startedAt,kind,phase:admitted.roadEventPhase});
+        // A late admission can carry its final phase into the next calendar
+        // window. A full delivery attempt must begin in the arrival phase.
+        if (kind !== targetKind || admitted.roadEventPhase !== 'ARRIVE') {
+          await page.clock.fastForward(35000); await page.clock.runFor(100); continue;
+        }
         targetAttempts++;
-        expect(await f.host.getAttribute('data-road-service-arrived')).toBe('false');
-        expect(await f.host.getAttribute('data-road-cargo-loaded')).toBe('false');
-        expect(Number(await f.host.getAttribute('data-road-closed-cells'))).toBe(3);
-        const admitted = await safe(f.host), phases = new Set<string>();
+        expect(admitted.roadServiceArrived).toBe('false');
+        expect(admitted.roadCargoLoaded).toBe('false');
+        expect(Number(admitted.roadClosedCells)).toBe(3);
+        const phases = new Set<string>([admitted.roadEventPhase]);
         let arrived = false, loaded = false;
         // The public server clock can slew backwards by10%. Deliver every
         // physical frame until31s of that clock elapsed, within35 one-second
