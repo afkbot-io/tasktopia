@@ -37,3 +37,9 @@ export async function openMapPlanet(page: Page) {
   await expect(planet.or(button)).toBeVisible({ timeout: 30_000 });
   if (!await planet.isVisible()) await button.click();
 }
+
+/** Account configuration is under the common workspace profile menu. */
+export async function openAccountSettings(page: Page) {
+  await page.locator(".profile-menu > summary").click();
+  await page.getByRole("button", { name: "Аккаунт и настройки", exact: true }).click();
+}

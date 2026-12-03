@@ -18,15 +18,15 @@
 .workspace-account { justify-content: flex-end; gap: 6px; }
 .workspace-account .world-digest { position: relative; left: auto; bottom: auto; max-width: none; z-index: auto; }
 .workspace-tabs { gap: 4px; background: var(--ui-canvas); padding: 3px; border-radius: 10px; }
-.workspace-tabs button, .workspace-page button:not(.workspace-task), .workspace-map-location button {
+.workspace-tabs button, .workspace-map-location button {
   border: 1px solid var(--ui-border); background: var(--ui-surface); border-radius: 8px; min-height: 40px; padding: 6px 12px;
 }
-.workspace-tabs button { border-color: transparent; background: transparent; font-weight: 750; white-space: nowrap; }
+.workspace-tabs .game-button { min-height: var(--ui-control-size); border-color: transparent; background: transparent; color: var(--ui-text); font-weight: 750; white-space: nowrap; }
 .workspace-tabs button[aria-current], .workspace-page button[aria-pressed="true"] { border-color: var(--ui-border-control); background: var(--ui-raised); color: var(--ui-accent); }
 .workspace-avatar { position: relative; display: grid; place-items: center; width: 32px; height: 32px; font-size: 15px; font-weight: 850; }
 .profile-menu .game-popover-label { display: none; }
 .workspace-account .profile-menu summary { justify-content: center; padding-inline: 5px; width: 44px; }
-.workspace-map { background: #03090f; }
+.workspace-map { background: #03090f; --workspace-panel-top: 66px; }
 .workspace-map .planet-atlas { background: #03090f; }
 .workspace-map-tools {
   position: absolute; z-index: 12; inset: 12px 12px auto; display: grid;
@@ -34,28 +34,39 @@
 }
 .workspace-map-tools > * { pointer-events: auto; min-width: 0; }
 .workspace-map-location, .workspace-map-actions { display: flex; gap: 6px; align-items: center; }
+.workspace-map-tools > :is(.workspace-map-location, .workspace-map-actions) { pointer-events: none; }
+.workspace-map-tools :is(.workspace-map-location, .workspace-map-actions) > * { pointer-events: auto; }
 .workspace-map-actions { justify-content: flex-end; }
 .workspace-map-actions .world-preferences summary { background: var(--ui-surface); }
 .workspace-map-location .header-city { max-width: 220px; display: flex; align-items: center; gap: 6px; }
 .workspace-map-location .header-city strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-map .planet-sector-select { top: 68px; }
-.workspace-map :is(.city-directory,.city-development-panel) { top: 66px; max-height: calc(100% - 130px); z-index: 13; }
-.project-workspace { overflow: auto; min-width: 0; min-height: 0; background: var(--ui-canvas); }
-.workspace-loading, .workspace-page { margin: 0 auto; width: min(100%, 1680px); padding: clamp(16px, 2.4vw, 36px); }
-.workspace-page-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.workspace-map :is(.city-directory,.city-development-panel) { top: var(--workspace-panel-top); max-height: calc(100% - var(--workspace-panel-top) - 64px); z-index: 13; }
+.workspace-map .world-streaming-error { top: var(--workspace-panel-top); }
+.project-workspace { overflow: hidden auto; min-width: 0; min-height: 0; background: var(--ui-canvas); }
+.workspace-loading, .workspace-page { margin: 0 auto; width: min(100%, 1680px); padding: clamp(14px, 2vw, 28px); }
+.workspace-page-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .workspace-page h1 { margin: 0; font-size: clamp(24px, 3.2vw, 42px); line-height: 1.1; letter-spacing: -.035em; }
 .workspace-page-head p { margin: 6px 0 0; color: var(--ui-muted); overflow-wrap: anywhere; }
 .workspace-page h2 { margin: 0 0 10px; font-size: 16px; }
 .workspace-page nav, .workspace-filters, .workspace-management-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-.workspace-filters { margin-bottom: 20px; }
+.workspace-filters { margin-bottom: 12px; }
 .workspace-filters label, .workspace-management label { display: grid; gap: 5px; font-weight: 700; min-width: 0; }
-.workspace-filters select, .workspace-management :is(select,input,textarea) {
-  min-height: 42px; border: 1px solid var(--ui-border-control); border-radius: 8px;
+.workspace-filters select, .workspace-management :is(select,textarea) {
+  min-height: var(--ui-control-size); border: 1px solid var(--ui-border-control); border-radius: var(--ui-radius-control);
   padding: 6px 10px; background: var(--ui-canvas); color: var(--ui-text); max-width: 100%;
 }
 .workspace-filters label { flex: 0 1 240px; }
-.workspace-filters select { width: 100%; }
-.workspace-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(192px, 1fr); gap: 10px; align-items: start; overflow-x: auto; padding: 3px 3px 10px; }
+.workspace-filters select, .workspace-management select { width: 100%; height: var(--ui-control-size); }
+.workspace-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(192px, 1fr); gap: 10px; align-items: start; overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: x proximity; padding: 3px 3px 10px; }
+.workspace-board:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+.workspace-board[data-panning] { scroll-snap-type: none; cursor: grabbing; user-select: none; }
+.workspace-board[data-panning] * { cursor: grabbing; }
+.workspace-lane { scroll-snap-align: start; }
+.workspace-lane-page { color: var(--ui-muted); font-size: 12px; margin: -4px 0 6px; font-variant-numeric: tabular-nums; }
+.workspace-lane-actions, .workspace-error { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.workspace-lane-actions .game-button { padding-inline: 8px; }
+.workspace-error { color: var(--ui-danger); margin-block: 4px; }
 .workspace-lane { min-width: 0; border-top: 2px solid var(--ui-border-control); background: var(--ui-surface); border-radius: 6px; padding: 11px; }
 .workspace-lane[data-lane="TESTING"] { border-top-color: var(--ui-accent); }
 .workspace-lane[data-lane="COMPLETED"] { border-top-color: var(--ui-link); }
@@ -67,7 +78,7 @@
 .workspace-task small { color: var(--ui-muted); }
 .workspace-task small:first-child { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
 .workspace-attention { font-size: 12px; color: var(--ui-accent); }
-.workspace-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 24px; }
+.workspace-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-block: 0 16px; }
 .workspace-metrics div { border-top: 1px solid var(--ui-border-control); padding: 10px 0; }
 .workspace-metrics dt { color: var(--ui-muted); font-weight: 700; font-size: 13px; }
 .workspace-metrics dd { margin: 0; font-size: clamp(24px, 4vw, 40px); font-weight: 830; font-variant-numeric: tabular-nums; }
@@ -79,6 +90,7 @@
 .workspace-table :is(td,th) { border-bottom: 1px solid var(--ui-border); padding: 8px; }
 .workspace-table thead th { color: var(--ui-muted); font-size: 13px; }
 .workspace-attention-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 8px; }
+.workspace-attention-filters { margin-bottom: 12px; }
 .workspace-management { width: min(440px, 100%); max-height: 90dvh; overflow: auto; margin: auto; padding: 20px; border: 1px solid var(--ui-border); border-radius: 14px; background: var(--ui-surface); }
 .workspace-management form { display: grid; gap: 14px; }
 .workspace-management h2 { font-size: 21px; margin: 0 0 14px; overflow-wrap: anywhere; }
@@ -86,6 +98,7 @@
 .workspace-form-actions { display: flex; justify-content: end; gap: 12px; }
 .workspace-management [role="alert"] { color: var(--ui-danger); }
 @media (max-width: 750px) {
+  .app-shell .realtime-notices { top: calc(120px + env(safe-area-inset-top)); }
   .workspace-header { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding: 6px 8px; }
   .workspace-tabs { grid-row: 2; grid-column: 1 / -1; justify-self: center; max-width: 100%; }
   .workspace-tabs button { padding-inline: 7px; font-size: 12px; }
@@ -94,13 +107,13 @@
   .workspace-map-tools { grid-template-columns: minmax(0, 1fr) auto; inset: 6px 6px auto; }
   .workspace-map-search { grid-column: 1 / -1; grid-row: 2; }
   .workspace-map-actions { grid-column: 2; grid-row: 1; }
-  .workspace-map .planet-sector-select { top: 104px; }
-  .workspace-map :is(.city-directory,.city-development-panel) { top: 104px; max-height: calc(100% - 160px); }
+  .workspace-map { --workspace-panel-top: 110px; }
+  .workspace-map .planet-sector-select { top: var(--workspace-panel-top); }
   .workspace-map .world-preferences .map-legend-panel { top: calc(152px + env(safe-area-inset-top)); max-height: calc(100dvh - 170px); overflow: auto; }
   .workspace-map-location .header-city { max-width: 95px; padding-inline: 6px; }
   .workspace-map-location .workspace-city-list { padding-inline: 6px; }
   .workspace-map-actions .game-popover-label { display: none; }
-  .workspace-board { grid-auto-columns: minmax(200px, 78%); }
+  .workspace-board { grid-auto-columns: min(78vw, 300px); }
   .workspace-filters label { flex: 1 1 135px; }
   .workspace-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

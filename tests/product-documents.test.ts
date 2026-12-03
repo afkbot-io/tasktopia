@@ -173,6 +173,33 @@ it("reads scoped documents, atomically assigns starts, and preserves unseen news
       attention?.items.find((item) => item.id === "news-fixture-76")?.defects,
     ).toBe(1);
     expect(attention?.counts.completed).toBe(1);
+    const dashboards = await app.inject({
+      url: `/api/city-report?countryId=${c}&mode=dashboard&attention=true&reason=defects`,
+      headers: { cookie },
+    });
+    expect(dashboards.statusCode).toBe(200);
+    expect(dashboards.json()).toMatchObject({
+      total: 1,
+      attentionBreakdown: { overdue: 0, blocked: 0, unassigned: 0, defects: 1, testing: 0 },
+      items: [{ id: "news-fixture-76" }],
+    });
+    const boardPage = await app.inject({
+      url: `/api/city-report?countryId=${c}&mode=board&lane=STARTED&limit=8&offset=8`,
+      headers: { cookie },
+    });
+    expect(boardPage.statusCode).toBe(200);
+    expect(boardPage.json()).toMatchObject({ total: 76, nextOffset: 16 });
+    expect(boardPage.json().items).toHaveLength(8);
+    for (const query of [
+      `cityId=${crypto.randomUUID()}`,
+      `cityId=${b.initialCity.id}&districtId=${crypto.randomUUID()}`,
+      "mode=dashboard&lane=PLANNING",
+      "mode=board&reason=testing",
+      "mode=board&lane=STARTED&limit=51",
+    ]) {
+      const bad = await app.inject({ url: `/api/city-report?countryId=${c}&${query}`, headers: { cookie } });
+      expect(bad.statusCode, query).toBe(400);
+    }
   } finally {
     await app.close();
     await db.close();

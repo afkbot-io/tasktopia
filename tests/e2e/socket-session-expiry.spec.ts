@@ -1,3 +1,4 @@
+import { openAccountSettings } from "./map-navigation";
 import { expect, test, type Page } from '@playwright/test';
 import type { TaskListPageDto } from '../../src/shared/task-read-contracts';
 
@@ -115,7 +116,7 @@ test('explicit logout stops scoped recovery while the real server reply is held'
     await page.goto(`/?countryId=${encodeURIComponent(bootstrap.country.id)}`);
     await expect(page.locator('.app-shell')).toBeVisible();
     await expect.poll(() => initialReplay).toBe(true);
-    await page.getByRole('button', { name: /^Настройки аккаунта/ }).click();
+    await openAccountSettings(page);
     await page.getByRole('button', { name: 'Профиль', exact: true }).click();
     await expect.poll(() => tokenOutcome).toBe('held'); expect(tokenStatus).toBe(200); expect(tokenReads).toBeGreaterThan(0);
     logoutIntent = true;
@@ -165,7 +166,7 @@ async function logoutRecoveryProfile(page: Page) {
   const bootstrap = await (await page.request.get('/api/bootstrap')).json();
   await page.goto(`/?countryId=${encodeURIComponent(bootstrap.country.id)}`);
   await expect(page.locator('.app-shell')).toBeVisible();
-  await page.getByRole('button', { name: /^Настройки аккаунта/ }).click();
+  await openAccountSettings(page);
   await page.getByRole('button', { name: 'Профиль', exact: true }).click();
   return bootstrap;
 }
@@ -217,7 +218,7 @@ test('logout failure before server revocation recovers the real session and supp
     const result = await retry; retryStatus = result.status(); expect(retryStatus).toBe(200);
     const restored = await result.json(); expect(restored.user.id).toBe(original.user.id); expect(restored.country.id).toBe(original.country.id);
     await expect(page.locator('.app-shell')).toBeVisible(); await expect.poll(() => replayResponses).toBeGreaterThan(beforeRetryReplay);
-    await page.getByRole('button', { name: /^Настройки аккаунта/ }).click(); await page.getByRole('button', { name: 'Профиль', exact: true }).click();
+    await openAccountSettings(page); await page.getByRole('button', { name: 'Профиль', exact: true }).click();
     const loggedOut = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/logout');
     await page.getByRole('button', { name: 'Выйти из аккаунта', exact: true }).click(); expect((await loggedOut).status()).toBe(200);
     await expect(page.getByRole('heading', { name: 'Войти в Tasktopia', exact: true })).toBeVisible();

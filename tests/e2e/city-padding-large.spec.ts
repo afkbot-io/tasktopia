@@ -1,5 +1,5 @@
 import { decodeCitySceneWire } from "../../src/shared/city-scene-wire";
-import { openMapCity, openMapPlanet } from "./map-navigation";
+import { openAccountSettings, openMapCity, openMapPlanet } from "./map-navigation";
 import { mkdir, writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import type { BootstrapDto, Cell } from "../../src/shared/contracts";
@@ -253,7 +253,7 @@ test("20 sprint city: bounded exterior materials during a real >64-cell jump and
   await sampleMemory("after-full-map-and-warm-return");
   if (memorySession) {
     const releasedHost = await host(page).elementHandle(); await retainedCanvas!.dispose();
-    await page.getByRole("button", { name: /^Настройки аккаунта/ }).click();
+    await openAccountSettings(page);
     await page.getByRole("button", { name: "Выйти из аккаунта", exact: true }).click();
     await expect(page.getByLabel("Email")).toBeVisible(); await expect(host(page)).toHaveCount(0);
     await expect.poll(() => releasedHost!.evaluate(node => (node as HTMLElement).dataset.assetLease)).toBe("released");

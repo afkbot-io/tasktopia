@@ -122,6 +122,63 @@ test("a shrinking queue returns to an existing page", async ({ page }) => {
   expect(offsets.slice(-2)).toEqual(["50", "0"]);
 });
 
+test("board and summary preserve the city and sprint after visiting the map", async ({ page }) => {
+  expect((await page.request.post("/api/auth/login", { data: { email: "demo@tasktopia.local", password: "tasktopia-demo" } })).ok()).toBe(true);
+  await page.goto("/?workspace=board");
+  const tabs = page.getByRole("navigation", { name: "Рабочее пространство" });
+  const city = page.getByRole("combobox", { name: "Город" });
+  const sprint = page.getByRole("combobox", { name: "Спринт" });
+  await city.selectOption({ label: "Riverside" });
+  await expect(sprint.locator("option").nth(1)).toBeAttached();
+  await sprint.selectOption({ index: 1 });
+  const selectedSprint = await sprint.inputValue();
+  await tabs.getByRole("button", { name: "Карта", exact: true }).click();
+  await tabs.getByRole("button", { name: "Сводка", exact: true }).click();
+  await expect(sprint).toHaveValue(selectedSprint);
+  await expect(page.getByText("Доля завершённых", { exact: true })).toBeVisible();
+  const overdue = page.getByRole("button", { name: /^Просрочено/ });
+  await overdue.click();
+  await expect(overdue).toHaveAttribute("aria-pressed", "true");
+  await expect(overdue).toBeFocused();
+  const create = page.getByRole("button", { name: "Новый город", exact: true });
+  await create.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Новый город" });
+  const name = dialog.getByLabel("Название", { exact: true });
+  await name.fill("   ");
+  await dialog.getByRole("button", { name: "Создать", exact: true }).click();
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await page.keyboard.press("Escape");
+  await expect(create).toBeFocused();
+});
+
+test("board switches pages without growing the column and supports mouse panning", async ({ page }) => {
+  expect((await page.request.post("/api/auth/login", { data: { email: "demo@tasktopia.local", password: "tasktopia-demo" } })).ok()).toBe(true);
+  await page.goto("/?workspace=board");
+  const board = page.getByRole("region", { name: "Колонки по статусам" });
+  const lane = board.getByRole("region", { name: "Запланировано" });
+  const cards = lane.locator(".workspace-task");
+  await expect(cards).toHaveCount(8);
+  const firstTitle = cards.first().locator("strong");
+  const first = await firstTitle.innerText();
+  await lane.getByRole("button", { name: "Ещё задачи" }).click();
+  await expect(firstTitle).not.toHaveText(first);
+  await expect(cards).toHaveCount(8);
+  await lane.getByRole("button", { name: "Назад", exact: true }).click();
+  await expect(firstTitle).toHaveText(first);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await board.evaluate(el => { el.scrollLeft = 0; });
+  await lane.getByRole("heading").scrollIntoViewIfNeeded();
+  const heading = (await lane.getByRole("heading").boundingBox())!;
+  await page.mouse.move(heading.x + heading.width - 6, heading.y + heading.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(heading.x + 5, heading.y + heading.height / 2, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(() => board.evaluate(el => el.scrollLeft)).toBeGreaterThan(100);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
 test("owner creates a country, city and active sprint, then archives the city with an outcome", async ({page}) => {
   const account = `workspace-${crypto.randomUUID()}@example.test`;
   const registration = await page.request.post("/api/auth/register", {data: {

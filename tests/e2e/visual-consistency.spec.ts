@@ -30,9 +30,9 @@ test("map navigation, labels and task controls follow the revised visual contrac
   await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2, { steps: 8 }); await page.mouse.up();
   await expect.poll(() => city.getAttribute("data-camera-world-x")).not.toBe(initialX);
   await page.screenshot({ path: "screenshots/visual-consistency/city.png" });
-  await page.locator(".map-legend:not(.world-preferences):visible > summary").click();
-  await expect(page.locator(".map-legend[open] .map-legend-panel")).toContainText("Исправление проверяется");
-  await page.locator(".map-legend:not(.world-preferences):visible > summary").click();
+  await page.getByLabel("Вид карты", { exact: true }).click();
+  await expect(page.getByLabel("Детализация", { exact: true })).toBeVisible();
+  await page.getByLabel("Вид карты", { exact: true }).click();
   const search = page.getByLabel("Поиск здания по номеру или названию");
   await search.fill("1");
   await page.locator(".task-search-results [role=option]").first().click();

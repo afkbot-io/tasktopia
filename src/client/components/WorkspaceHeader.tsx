@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { WorkspaceView } from "../app-navigation";
 import { GamePopover } from "./GamePopover";
-import { cx } from "./ui";
+import { Button, cx } from "./ui";
 
 export function WorkspaceHeader({ location, view, onView, initial, online, onSettings, notifications }: {
   location: ReactNode;
@@ -24,7 +24,7 @@ export function WorkspaceHeader({ location, view, onView, initial, online, onSet
     <div className="workspace-location">{location}</div>
     <nav className="workspace-tabs" aria-label="Рабочее пространство">
       {([["map", "Карта"], ["board", "Доска строительства"], ["summary", "Сводка"]] as const).map(([id, label]) =>
-        <button key={id} type="button" aria-current={view === id ? "page" : undefined} onClick={() => onView(id)}>{label}</button>
+        <Button key={id} variant="quiet" aria-current={view === id ? "page" : undefined} onClick={() => onView(id)}>{label}</Button>
       )}
     </nav>
     <div className="workspace-account" data-online={online}>

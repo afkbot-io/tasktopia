@@ -1,5 +1,6 @@
+import { readPlanCities, readPlanDistricts } from "../plan-reads";
 import { useEffect, useRef, useState } from 'react';
-import type { ArchiveRecordDto, BootstrapDto, PlanCityDto, PlanCityPageDto, PlanDistrictDto } from '../../shared/contracts';
+import type { ArchiveRecordDto, BootstrapDto, PlanCityDto, PlanDistrictDto } from '../../shared/contracts';
 import type { TaskListItemDto } from '../../shared/task-read-contracts';
 import { api } from '../api';
 import { TaskCatalog } from './TaskCatalog';
@@ -46,16 +47,10 @@ export function CityDirectory({bootstrap,refreshToken,initialSection,initialFocu
     const controller=new AbortController();let active=true,expired=false;setError('');
     setCitiesLoading(true);
     const timer=window.setTimeout(()=>{expired=true;controller.abort();if(active){setError('Не удалось загрузить города. Повторите попытку.');setCitiesLoading(false);}},8000);
-    void (async()=>{
-      const result:PlanCityDto[]=[],ids=new Set<string>(),cursors=new Set<string>();let cursor:string|null=null;
-      do {
-        const query=new URLSearchParams({limit:'50'});if(cursor)query.set('cursor',cursor);
-        const page=await api<PlanCityPageDto>(`/api/plan/cities-page?${query}`,{signal:controller.signal});controller.signal.throwIfAborted();
-        for(const item of page.items){if(ids.has(item.id))throw new Error('Повторяющаяся страница городов');ids.add(item.id);result.push(item);}
-        cursor=page.nextCursor;if(cursor){if(cursors.has(cursor))throw new Error('Повторяющаяся страница городов');cursors.add(cursor);}
-      } while(cursor);
-      if(active&&!expired){setCities(result);setCityId(current=>result.some(item=>item.id===current)?current:result[0]?.id??'');}
-    })().catch(cause=>{if(active&&!expired)setError(cause instanceof Error?cause.message:'Не удалось загрузить города');}).finally(()=>{window.clearTimeout(timer);if(active&&!expired)setCitiesLoading(false);});
+    void readPlanCities(countryId,controller.signal)
+      .then(items=>{if(active&&!expired){setCities(items);setCityId(current=>items.some(item=>item.id===current)?current:items[0]?.id??'');}})
+      .catch(cause=>{if(active&&!expired)setError(cause instanceof Error?cause.message:'Не удалось загрузить города');})
+      .finally(()=>{window.clearTimeout(timer);if(active&&!expired)setCitiesLoading(false);});
     return()=>{active=false;window.clearTimeout(timer);controller.abort();};
   },[countryId,archiveSelected,refreshToken,reload]);
 
@@ -63,7 +58,7 @@ export function CityDirectory({bootstrap,refreshToken,initialSection,initialFocu
     if(archiveSelected||showCities||!cityId){setDistrictsLoading(false);return;}
     const controller=new AbortController();let active=true,expired=false;setDistricts([]);setDistrictsLoading(true);setError('');
     const timer=window.setTimeout(()=>{expired=true;controller.abort();if(active){setError('Не удалось загрузить районы. Повторите попытку.');setDistrictsLoading(false);}},8000);
-    void api<PlanDistrictDto[]>(`/api/plan/cities/${encodeURIComponent(cityId)}/districts`,{signal:controller.signal})
+    void readPlanDistricts(countryId,cityId,controller.signal)
       .then(items=>{if(active&&!expired&&!controller.signal.aborted)setDistricts(items);})
       .catch(cause=>{if(active&&!expired)setError(cause instanceof Error?cause.message:'Не удалось загрузить районы');})
       .finally(()=>{window.clearTimeout(timer);if(active&&!expired)setDistrictsLoading(false);});

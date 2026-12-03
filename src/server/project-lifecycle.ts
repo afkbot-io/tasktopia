@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { PROJECT_STATUSES, type ProjectLifecycle, type ProjectStatus } from "../shared/project-lifecycle";
+import { PROJECT_COMMENT_MAX, PROJECT_NAME_MAX, PROJECT_NAME_MIN, PROJECT_STATUSES, type ProjectLifecycle, type ProjectStatus } from "../shared/project-lifecycle";
 import type { Row } from "./db";
 
 export const projectIdempotencyKey = z.string().min(4).max(160);
-export const projectName = z.string().trim().min(2).max(100);
+export const projectName = z.string().trim().min(PROJECT_NAME_MIN).max(PROJECT_NAME_MAX);
 export const countryCreation = {
   name: projectName,
   landscape: z.enum(["CLASSIC", "COASTAL"]).default("CLASSIC"),
@@ -12,7 +12,7 @@ export const countryCreation = {
 
 export const projectLifecycle = {
   status: z.enum(PROJECT_STATUSES),
-  comment: z.string().trim().max(4000).optional(),
+  comment: z.string().trim().max(PROJECT_COMMENT_MAX).optional(),
   idempotencyKey: projectIdempotencyKey,
 };
 

@@ -1,4 +1,4 @@
-import { BOARD_LANES } from "../shared/city-report";
+import { ATTENTION_REASONS, BOARD_LANES, REPORT_PAGE_SIZE } from "../shared/city-report";
 import { cityCreation, countryCreation, countryTerrainProfile, projectLifecycle, sprintCreation } from "./project-lifecycle";
 import { readCityAlbum } from "./city-album-read";
 import { acceptsCompactCityScene, encodeCitySceneWire } from "../shared/city-scene-wire";
@@ -327,9 +327,20 @@ export async function registerRoutes(app: FastifyInstance, db: Db, service: AppS
 
   app.get("/api/city-report", async (request, reply) => {
     const user = await requireUser(db, request, reply); if (!user) return reply;
-    const q = parse(z.object({countryId:z.string().uuid(),cityId:z.string().uuid().optional(),districtId:z.string().uuid().optional(),attention:z.enum(["true","false"]).optional(),offset:z.coerce.number().int().min(0).max(1000000).default(0),days:z.coerce.number().int().min(1).max(90).default(7),mode:z.enum(["board","dashboard"]).optional(),lane:z.enum(BOARD_LANES).optional()}).strict(),request.query);
-    reply.header("Cache-Control","private, no-store");
-    return await readCityReport(db,user.id,q.countryId,q.cityId??null,q.districtId??null,q.attention==="true",q.offset,q.days,{ mode: q.mode, lane: q.lane }) ?? reply.code(403).send({message:"Нет доступа к стране"});
+    const q = parse(z.strictObject({
+      countryId: z.string().uuid(), cityId: z.string().uuid().optional(), districtId: z.string().uuid().optional(),
+      mode: z.enum(["board", "dashboard"]).optional(), attention: z.enum(["true", "false"]).optional(),
+      lane: z.enum(BOARD_LANES).optional(), reason: z.enum(ATTENTION_REASONS).optional(),
+      offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+      limit: z.coerce.number().int().min(1).max(REPORT_PAGE_SIZE).optional(),
+      days: z.coerce.number().int().min(1).max(90).default(7),
+    }), request.query);
+    if ((q.lane && q.mode !== "board") || (q.reason && q.mode !== "dashboard") || (q.mode === "board" && !q.lane && (q.offset || q.limit))) {
+      throw new DomainError("INVALID_INPUT", "Недопустимый фильтр или страница отчёта");
+    }
+    reply.header("Cache-Control", "private, no-store");
+    return await readCityReport(db, user.id, q.countryId, q.cityId ?? null, q.districtId ?? null, q.attention === "true", q.offset, q.days, q)
+      ?? reply.code(403).send({ message: "Нет доступа к стране" });
   });
   app.get("/api/city-news", async (request,reply) => {
     const user=await requireUser(db,request,reply);if(!user)return reply;

@@ -366,7 +366,7 @@ button:focus-visible,summary:focus-visible,a:focus-visible,[role="button"]:focus
 .auth-screen > section.account-entry:last-child :is(p,small) { color:var(--ui-muted); }
 
 /* Shared interaction and content hierarchy. */
-:is(.game-button,.task-action,.city-documents button,.game-popover-panel button,.map-level-button,.country-switcher-item):disabled { opacity:.5; }
+:is(.game-button,.task-action,.game-popover-panel button,.map-level-button,.country-switcher-item):disabled { opacity:.5; }
 .game-button[data-game-variant="primary"]:hover:not(:disabled),.primary-button:hover:not(:disabled) { background:var(--ui-accent-hover);color:var(--ui-on-accent); }
 .game-button[data-game-variant="quiet"]:hover:not(:disabled) { background:var(--ui-hover);color:var(--ui-text); }
 .game-button[data-game-variant="danger"]:hover:not(:disabled) { background:#4a3030; }
@@ -495,9 +495,6 @@ summary { min-height:44px; }
 
 /* Short viewports scroll the whole document instead of collapsing its task list. */
 @media(max-height:520px) {
- .city-documents { display:block;overflow-y:auto;overscroll-behavior:contain;scroll-padding-top:88px; }
- .city-documents > header { position:sticky;top:0;z-index:1; }
- .city-documents .document-body { overflow:visible; }
 }
 
 /* Cursor catalog shares the game's surfaces and retains at most fifty task rows. */

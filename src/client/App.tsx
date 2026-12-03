@@ -24,6 +24,7 @@ import { MapLevelNav, type MapLevel } from "./components/MapLevelNav";
 import { MapLevelTransition } from "./components/MapLevelTransition";
 import { WorkspaceHeader } from "./components/WorkspaceHeader";
 import { ProjectManagement } from "./components/ProjectManagement";
+import type { WorkspaceSelection } from "./components/ProjectWorkspace";
 import "./components/project-workspace.css";
 import { createAtlasTransition, withAtlasTransitionPhase, type AtlasTransition } from "./atlas-navigation-transition";
 import { createAtlasWheelNavigation } from "./atlas-zoom-navigation";
@@ -148,6 +149,7 @@ export function App() {
   const [dependencyTask, setDependencyTask] = useState<{ scope: string; id: string }>();
   const [dependencyData, setDependencyData] = useState<{ scope: string; selection?: MapDependencySelection }>({ scope: "" });
   const [workspace, setWorkspace] = useState<WorkspaceView>(() => readWorkspaceView(new URL(location.href).searchParams.get("workspace")));
+  const [workspaceSelection, setWorkspaceSelection] = useState<WorkspaceSelection & { countryId: string }>();
   const [management, setManagement] = useState<{ action: "country" | "city" | "sprint" | "lifecycle" | "delete"; city?: CityDto }>();
   const [developmentOpen, setDevelopmentOpen] = useState(false);
   const [albumOpen, setAlbumOpen] = useState(false);
@@ -269,7 +271,7 @@ export function App() {
     setFocusCity(null); setFocusTask(null); setPreparedCityScene(null); setRetainedCityKey(null);
     setSelectedTask(null); setSelectedSite(null); setSelectedArchiveRecord(null);
     setTokensOpen(false); setDirectoryOpen(false); setDirectoryFocus(undefined); setCountryMenuOpen(false); setCountryDialog(null);
-    setWorkspace('map'); setManagement(undefined); setDevelopmentOpen(false); setAlbumOpen(false); setSelectedTransportRoute(undefined);
+    setWorkspace('map'); setWorkspaceSelection(undefined); setManagement(undefined); setDevelopmentOpen(false); setAlbumOpen(false); setSelectedTransportRoute(undefined);
     setAttention({ scope: '', ids: [], active: false }); setDependencyTask(undefined); setDependencyData({ scope: '' }); setNotices([]);
     eventCountryRef.current = undefined; lastWorldEventIdRef.current = 0;
     clearMapSceneCaches(); clearTaskDetailCache(); clearPlanetAtlasCache(); silenceCityAudio();
@@ -431,14 +433,15 @@ export function App() {
     }
   }), [clearPrivateSessionUi]);
 
-  const openBuilding = useCallback((target: BuildingNavigationTarget, session = bootstrap, keepCamera = false, fromResolver = false) => {
+  const openBuilding = useCallback((target: BuildingNavigationTarget, session = bootstrap, keepCamera = false, fromResolver = false, openCard = true) => {
     taskCardFocus.cancel();
     if (!fromResolver) {
       restoredTaskRef.current = null;
       taskNavigationAbortRef.current?.abort(); navigationRequestRef.current++; navigationRestoreEpochRef.current++;
       navigationRestoringRef.current = false; setTaskEntry(null);
     }
-    if (!navigationRestoringRef.current && session && (mapMode !== 'CITY' || focusCity?.id !== target.city.id)) {
+    if (!openCard) { setWorkspace("map"); setTaskEntry(null); }
+    if (!navigationRestoringRef.current && session && (!openCard || mapMode !== 'CITY' || focusCity?.id !== target.city.id)) {
       navigation.view({ countryId: session.country.id, cityId: target.city.id, mode: 'CITY',
         cityView: cityViewMemory.get(session.country.id + ':' + target.city.id), planetView: planetViewMemory.get('last') });
     }
@@ -453,7 +456,7 @@ export function App() {
       setFocusTask(keepCamera ? null : { taskId: target.id, origin: target.origin, token: Date.now() });
     }
     // The card is independent of terrain preparation, even on direct links.
-    setSelectedTask(target.id);
+    setSelectedTask(openCard ? target.id : null);
     if (sameCity) return;
     void transitionMap("CITY", { x: .5, y: .5 }, async (signal) => {
       if (!session) throw new Error("Страна не выбрана");
@@ -476,7 +479,7 @@ export function App() {
     });
   }, [openBuilding]);
 
-  const openCanonicalTask = useCallback(async (query: string, entryOnly = false, restoreView?: NavigationView, fromHistory = false) => {
+  const openCanonicalTask = useCallback(async (query: string, entryOnly = false, restoreView?: NavigationView, fromHistory = false, showDependencies = false) => {
     if (!fromHistory) cancelPendingNavigation();
     taskNavigationAbortRef.current?.abort();
     const controller = new AbortController(); taskNavigationAbortRef.current = controller;
@@ -508,7 +511,11 @@ export function App() {
         cityRestoreTokensRef.current.set(scope, navigationRequest);
         setCityViewRestore({ scope, view: restoreView!.cityView!, token: navigationRequest });
       }
-      if (entryOnly) {
+      if (showDependencies && session) {
+        setDependencyData({ scope: "" });
+        setDependencyTask({ scope: `${session.user.id}:${resolved.countryId}:${resolved.cityId}`, id: target.id });
+        openBuilding(target, session, false, true, false);
+      } else if (entryOnly) {
         setFocusCity(target.city);
         setFocusTask(keepCamera ? null : { taskId: target.id, origin: target.origin, token: Date.now() });
         setSelectedTask(target.id);
@@ -763,14 +770,26 @@ export function App() {
   if (invitationToken) return <InvitationEntry token={invitationToken} email={bootstrap.user.email} onDone={async () => { sessionStorage.removeItem("tasktopia-invitation"); setInvitationToken(null); await load(); }} />;
   const activeCity = focusCity ?? bootstrap.initialCity;
   const dependencyScope = `${bootstrap.user.id}:${countryId}:${activeCity?.id}`;
+  const showTaskDependencies = (id: string) => {
+    void openCanonicalTask(new URLSearchParams({ countryId: bootstrap.country.id, id }).toString(), false, undefined, false, true);
+  };
   if (taskEntry) return <main className="task-entry" aria-label="Карточка задачи">
     {selectedTask ? <UiLoadBoundary key={`${countryId}:${selectedTask}`} fallback={<DialogLoadState label="Задача" onClose={closeTask} error />}><Suspense fallback={<TaskModalFallback standalone onClose={closeTask} />}>
       <TaskModal onTaskReady={recordTaskNavigation} onNavigateTask={id => { void openCanonicalTask(new URLSearchParams({ id }).toString(), Boolean(taskEntry)); }} onAuthenticationRequired={load} standalone key={`${countryId}:${selectedTask}`} countryId={bootstrap.country.id} taskId={selectedTask} revision={taskRevision}
-        onShowDependencies={id => { setDependencyData({ scope: "" }); setDependencyTask({ scope: dependencyScope, id }); closeTask(); }} onClose={closeTask} />
+        onShowDependencies={showTaskDependencies} onClose={closeTask} />
     </Suspense></UiLoadBoundary> : <TaskModalFallback standalone onClose={closeTask} error={mapTransitionError} onRetry={() => { void openCanonicalTask(taskEntry, true); }} />}
   </main>;
   const effectiveMapMode = mapMode;
   const headerCity = effectiveMapMode === "CITY" ? activeCity : null;
+  const openCityDirectory = () => {
+    setCountryMenuOpen(false);
+    setWorkspace("map");
+    setDirectoryFocus(undefined);
+    setDirectorySection("cities");
+    setDirectoryOpen(value => workspace !== "map" || !value);
+  };
+  const selectedWorkspaceScope = workspaceSelection?.countryId === bootstrap.country.id
+    ? workspaceSelection : { cityId: headerCity?.id ?? "", districtId: "" };
   return <main className="app-shell grid h-full grid-rows-[auto_minmax(0,1fr)]">
     <WorkspaceHeader view={workspace} onView={next => {
       if (next === workspace) return;
@@ -789,7 +808,7 @@ export function App() {
           </button>
           {countryMenuOpen && <CountrySwitcher bootstrap={bootstrap} onClose={() => setCountryMenuOpen(false)}
             onBootstrap={next => { if (renderedAuthenticationEpoch === authenticationEpochRef.current) { cancelPendingNavigation(); applyBootstrap(next); } }}
-            onCities={() => { setCountryMenuOpen(false); setWorkspace("summary"); }}
+            onCities={openCityDirectory}
             onCreate={() => { setCountryMenuOpen(false); setManagement({action: "country"}); }}
             onLifecycle={() => { setCountryMenuOpen(false); setManagement({action: "lifecycle"}); }}
             onDelete={() => { setCountryMenuOpen(false); setManagement({action: "delete"}); }}
@@ -809,9 +828,7 @@ export function App() {
           {headerCity && <button className="header-city" aria-label={`Районы города ${headerCity.name}`} onClick={() => {
             setDirectoryFocus({cityId: headerCity.id, districtId: ""}); setDirectorySection("cities"); setDirectoryOpen(value => !value);
           }}><strong>{headerCity.name}</strong><span aria-hidden="true">⌄</span></button>}
-          <button type="button" className="workspace-city-list" onClick={() => {
-            setDirectoryFocus(undefined); setDirectorySection("cities"); setDirectoryOpen(value => !value);
-          }}>Города</button>
+          <button type="button" className="workspace-city-list" onClick={openCityDirectory}>Города</button>
         </div>
         <div className="workspace-map-search">
           <TaskSearch key={countryId} countryId={bootstrap.country.id} revision={attentionRevision} onSelect={openTaskFromSearch} />
@@ -822,7 +839,11 @@ export function App() {
             <GamePopover label="Фильтры" icon={<GameIcon name="filter" />} activeLabel={attention.scope===`${bootstrap.user.id}:${countryId}:${activeCity.id}`?attention.label:undefined}>
               <MapAttention key={`${bootstrap.user.id}:${countryId}:${activeCity.id}`} userId={bootstrap.user.id} countryId={bootstrap.country.id} cityId={activeCity.id} revision={attentionRevision} onChange={setAttention} onSelectTask={openTaskFromSearch} />
               <button onClick={event => { const menu = event.currentTarget.closest("details"); if (menu) menu.open = false; setDevelopmentOpen(value => !value); }} aria-expanded={developmentOpen}>Развитие города</button>
-              <button onClick={event => { const menu = event.currentTarget.closest("details"); if (menu) menu.open = false; setAlbumOpen(true); }}>Альбом города</button>
+              <button onClick={event => {
+                const menu = event.currentTarget.closest("details");
+                if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); }
+                setAlbumOpen(true);
+              }}>Альбом города</button>
             </GamePopover>
           </>}
           <WorldPreferences />
@@ -896,7 +917,8 @@ export function App() {
 
     {workspace !== "map" && <UiLoadBoundary fallback={<p role="alert">Не удалось открыть рабочее пространство. <button onClick={() => setWorkspace("map")}>К карте</button></p>}>
       <Suspense fallback={<p className="workspace-loading" role="status">Открываем рабочее пространство…</p>}>
-        <ProjectWorkspace key={countryId} bootstrap={bootstrap} view={workspace} initialCityId={headerCity?.id} revision={revision + attentionRevision}
+        <ProjectWorkspace key={countryId} bootstrap={bootstrap} view={workspace} selection={selectedWorkspaceScope}
+          onSelectionChange={next => setWorkspaceSelection({ ...next, countryId: bootstrap.country.id })} revision={revision + attentionRevision}
           onTask={id => selectVisibleTask(id, true)} onArchive={setSelectedArchiveRecord} onManage={(action, city) => setManagement({action, city})} />
       </Suspense>
     </UiLoadBoundary>}
@@ -904,7 +926,7 @@ export function App() {
       onClose={() => setManagement(undefined)} onChanged={() => { setRevision(value => value + 1); setPlanetRevision(value => value + 1); void load().catch(() => undefined); }}
       onBootstrap={next => { cancelPendingNavigation(); applyBootstrap(next); }} />}
     {albumOpen && activeCity && <UiLoadBoundary fallback={<DialogLoadState label="Альбом города" onClose={closeAlbum} error />}><Suspense fallback={<DialogLoadState label="Альбом города" onClose={closeAlbum} />}><CityAlbum key={`${countryId}:${activeCity.id}`} countryId={bootstrap.country.id} cityId={activeCity.id} cityName={activeCity.name} revision={attentionRevision} onClose={closeAlbum} onAuthenticationRequired={load} onTask={id => { setAlbumOpen(false); void openCanonicalTask(new URLSearchParams({ id }).toString()); }} /></Suspense></UiLoadBoundary>}
-    {selectedTask && <UiLoadBoundary key={`${countryId}:${selectedTask}`} fallback={<DialogLoadState label="Задача" onClose={closeTask} error />}><Suspense fallback={<TaskModalFallback onClose={closeTask} />}><TaskModal onTaskReady={recordTaskNavigation} onNavigateTask={id => { void openCanonicalTask(new URLSearchParams({ id }).toString(), Boolean(taskEntry)); }} onAuthenticationRequired={load} key={`${countryId}:${selectedTask}`} countryId={bootstrap.country.id} taskId={selectedTask} revision={taskRevision} onShowDependencies={id => { setDependencyData({ scope: "" }); setDependencyTask({ scope: dependencyScope, id }); closeTask(); }} onClose={closeTask} /></Suspense></UiLoadBoundary>}
+    {selectedTask && <UiLoadBoundary key={`${countryId}:${selectedTask}`} fallback={<DialogLoadState label="Задача" onClose={closeTask} error />}><Suspense fallback={<TaskModalFallback onClose={closeTask} />}><TaskModal onTaskReady={recordTaskNavigation} onNavigateTask={id => { void openCanonicalTask(new URLSearchParams({ id }).toString(), Boolean(taskEntry)); }} onAuthenticationRequired={load} key={`${countryId}:${selectedTask}`} countryId={bootstrap.country.id} taskId={selectedTask} revision={taskRevision} onShowDependencies={showTaskDependencies} onClose={closeTask} /></Suspense></UiLoadBoundary>}
     {selectedSite?.countryId === bootstrap.country.id && <SiteHistoryModal feature={selectedSite.feature} onClose={closeSite} />}
     {selectedArchiveRecord && <UiLoadBoundary key={selectedArchiveRecord} fallback={<DialogLoadState label="Архив" onClose={closeArchiveRecord} error />}><Suspense fallback={<DialogLoadState label="Загрузка архива" onClose={closeArchiveRecord} />}><ArchiveRecordModal recordId={selectedArchiveRecord} onClose={closeArchiveRecord} /></Suspense></UiLoadBoundary>}
     {countryDialog && <CountryPanel bootstrap={bootstrap} onClose={() => setCountryDialog(null)} />}

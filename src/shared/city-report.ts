@@ -14,6 +14,13 @@ export type ReportTask = {
   dependencies: number;
 };
 export const BOARD_LANES = ["PLANNING", "STARTED", "IN_PROGRESS", "TESTING", "COMPLETED", "CARRIED"] as const;
+export const BOARD_PAGE_SIZE = 8;
+export const REPORT_PAGE_SIZE = 50;
+export const ATTENTION_REASONS = ["overdue", "blocked", "unassigned", "defects", "testing"] as const;
+export type AttentionReason = typeof ATTENTION_REASONS[number];
+export const attentionReasonLabel: Record<AttentionReason, string> = {
+  overdue: "Просрочено", blocked: "Заблокировано", unassigned: "Без исполнителя", defects: "С дефектами", testing: "На приёмке",
+};
 export type BoardLane = typeof BOARD_LANES[number];
 export const boardLaneLabel: Record<BoardLane, string> = {
   PLANNING: "Запланировано", STARTED: "Начато", IN_PROGRESS: "В работе",
@@ -23,6 +30,7 @@ export const taskBoardLane = (task: ReportTask): BoardLane => task.sprintOutcome
 
 export type CityReport = {
   lanes?: Partial<Record<BoardLane, number>>;
+  attentionBreakdown?: Record<AttentionReason, number>;
   workload?: Array<{ userId: string | null; name: string | null; working: number; testing: number; openSp: number; attention: number }>;
   items: ReportTask[];
   total: number;

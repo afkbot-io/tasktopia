@@ -1,4 +1,4 @@
-import { openMapCity } from "./map-navigation";
+import { openAccountSettings, openMapCity } from "./map-navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 const captureReleaseScreenshots = process.env.E2E_CAPTURE_SCREENSHOTS === "true";
@@ -144,7 +144,7 @@ test("login, map and MCP token management", async ({ page, context }) => {
   await capture(page, "screenshots/release-plan-tasks.png");
   await cityDirectory.getByRole("button", { name: "Закрыть список" }).click();
 
-  await page.getByRole("button", { name: "Настройки аккаунта" }).click();
+  await openAccountSettings(page);
   await page.getByRole("button", { name: "MCP-интеграция" }).click();
   await expect(page.getByRole("heading", { name: "Аккаунт и интеграции" })).toBeVisible();
   const endpoint = `${new URL(page.url()).origin}/mcp`;

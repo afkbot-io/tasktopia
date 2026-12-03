@@ -177,6 +177,12 @@ reads or changes the country selected in the web UI, so concurrent agents cannot
 redirect one another's requests by mutating shared account state. Membership and
 role are resolved for the requested country on every call.
 
+`country.create` creates a country with `name` and `idempotencyKey` under the
+owner's explicit `country:write` permission. `country.set_lifecycle` and
+`city.set_lifecycle` set `ACTIVE`, `ARCHIVED`, `COMPLETED`, or `CLOSED`. A
+completion requires a comment. `country.delete` requires the exact `confirmName`
+and another accessible country.
+
 ## Safe agent workflow
 
 Follow this sequence unless the user explicitly asks for something else:
