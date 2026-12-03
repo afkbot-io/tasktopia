@@ -35,8 +35,10 @@ for (const dpr of [1, 2]) test.describe(`подписи городов DPR ${dpr
 
 test('районы различают загрузку, пустой ответ и ошибку с повтором', async ({ page }) => {
   await page.request.post('/api/auth/login', { data: { email: 'demo@tasktopia.local', password: 'tasktopia-demo' } });
+  const { country, initialCity } = await (await page.request.get('/api/bootstrap')).json();
   let fail = true;
-  await page.route('**/api/plan/cities/*/districts', route => fail
+  await page.route(url => url.pathname === `/api/plan/cities/${initialCity.id}/districts`
+    && url.searchParams.get('countryId') === country.id, route => fail
     ? route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: 'Районы временно недоступны' } } })
     : route.fulfill({ json: [] }));
   await page.goto('/');
