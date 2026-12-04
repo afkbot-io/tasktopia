@@ -1,27 +1,50 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-test('регистрация проходит два шага, сохраняет ввод при возврате и отправляет один полный запрос', async ({page},info) => {
-  await enabledRegistration(page);
-  let calls=0, payload:Record<string,unknown>={};
-  await page.route('**/api/auth/register',async route=>{calls++;payload=route.request().postDataJSON();await route.fulfill({status:409,json:{message:'Проверка повторного email'}});});
-  await page.goto('/');await page.getByRole('button',{name:'Регистрация',exact:true}).click();
-  await page.screenshot({path:info.outputPath('registration-account.png')});
-  await page.getByLabel('Имя',{exact:true}).fill('Градостроитель');await page.getByLabel('Email',{exact:true}).fill('builder@example.test');
-  await page.getByLabel('Пароль',{exact:true}).fill('safe-password-123');await page.getByLabel('Повторите пароль',{exact:true}).fill('safe-password-123');
-  await page.getByRole('button',{name:'Продолжить',exact:true}).click();expect(calls).toBe(0);
-  await expect(page.getByLabel('Название вашей первой страны')).toBeFocused();
-  await page.screenshot({path:info.outputPath('registration-world-empty.png')});
-  await page.getByLabel('Название вашей первой страны').fill('Зелёный берег');await page.getByLabel('Название первого города').fill('Гавань');
-  await page.getByRole('button',{name:'Назад к аккаунту'}).click();await expect(page.getByLabel('Email',{exact:true})).toHaveValue('builder@example.test');
-  await expect(page.getByLabel('Имя',{exact:true})).toBeFocused();
-  await expect(page.getByLabel('Пароль',{exact:true})).toHaveValue('safe-password-123');
-  await page.getByRole('button',{name:'Регистрация',exact:true}).click();
-  await expect(page.getByLabel('Email',{exact:true})).toHaveValue('builder@example.test');
-  await page.getByRole('button',{name:'Продолжить',exact:true}).click();await expect(page.getByLabel('Название первого города')).toHaveValue('Гавань');
-  await page.getByRole('button',{name:'Создать аккаунт',exact:true}).click();await expect(page.getByRole('alert')).toHaveText('Проверка повторного email');
-  expect(calls).toBe(1);expect(payload).toEqual({name:'Градостроитель',email:'builder@example.test',password:'safe-password-123',passwordConfirmation:'safe-password-123',countryName:'Зелёный берег',cityName:'Гавань'});
-  await page.screenshot({path:info.outputPath('registration-world.png')});
+test("регистрация сохраняет ввод при возврате и открывает первую страну", { tag: "@compat" }, async ({ page }) => {
+  const account = {
+    name: "Градостроитель",
+    email: `registration-${crypto.randomUUID()}@example.test`,
+    password: "safe-password-123",
+    passwordConfirmation: "safe-password-123",
+    countryName: "Зелёный берег",
+    cityName: "Гавань",
+  };
+  const requests: unknown[] = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname === "/api/auth/register" && request.method() === "POST") {
+      requests.push(request.postDataJSON());
+    }
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Регистрация", exact: true }).click();
+  await page.getByLabel("Имя", { exact: true }).fill(account.name);
+  await page.getByLabel("Email", { exact: true }).fill(account.email);
+  await page.getByLabel("Пароль", { exact: true }).fill(account.password);
+  await page.getByLabel("Повторите пароль", { exact: true }).fill(account.passwordConfirmation);
+  const next = page.getByRole("button", { name: "Продолжить", exact: true });
+  await next.click();
+  const country = page.getByLabel("Название вашей первой страны");
+  const city = page.getByLabel("Название первого города");
+  await expect(country).toBeFocused();
+  expect(requests).toHaveLength(0);
+  await country.fill(account.countryName);
+  await city.fill(account.cityName);
+
+  await page.getByRole("button", { name: "Назад к аккаунту" }).click();
+  await expect(page.getByLabel("Имя", { exact: true })).toBeFocused();
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue(account.email);
+  await expect(page.getByLabel("Пароль", { exact: true })).toHaveValue(account.password);
+  await next.click();
+  await expect(city).toHaveValue(account.cityName);
+
+  const response = page.waitForResponse(item =>
+    new URL(item.url()).pathname === "/api/auth/register" && item.request().method() === "POST");
+  await page.getByRole("button", { name: "Создать аккаунт", exact: true }).click();
+  expect((await response).ok()).toBe(true);
+  await expect(page.locator(".country-title-button")).toContainText(account.countryName);
+  expect(requests).toEqual([account]);
 });
 
 test('город входа нативный, не читает карту и сохраняет форму при отказе рисунка',async({page},info)=>{
@@ -33,7 +56,7 @@ test('город входа нативный, не читает карту и с
   await page.screenshot({path:info.outputPath('auth-scene-partial.png')});
 });
 
-test('touch: обе регистрации доступны на коротком экране, поля не теряются и интерфейс доступен',async({page},info)=>{
+test('touch: обе регистрации доступны на коротком экране, поля не теряются и интерфейс доступен', { tag: "@compat" },async({page},info)=>{
   await enabledRegistration(page);
   await page.setViewportSize({width:390,height:844});await page.goto('/');await page.getByRole('button',{name:'Регистрация',exact:true}).click();
   for (const [width,height] of [[320,568],[390,844],[768,600],[1440,480]]) {

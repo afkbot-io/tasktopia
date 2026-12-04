@@ -28,10 +28,10 @@ const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
   requestInit: { headers: { authorization: `Bearer ${token}` } },
 });
 const expectedTools = [
-  "country.get", "country.list", "country.update_profile",
+  "country.get", "country.list", "country.create", "country.set_lifecycle", "country.delete", "country.update_profile",
   "world_generation.get",
   "archive.get", "archive.record_list", "archive.record_get", "archive.record_create", "archive.record_update", "archive.record_delete",
-  "city.list", "city.get", "city.create", "city.update", "city.rename", "city.delete",
+  "city.list", "city.get", "city.create", "city.update", "city.rename", "city.delete", "city.set_lifecycle",
   "district.list", "district.create", "district.update", "district.rename", "district.activate", "district.complete", "district.delete",
   "task.list", "task.list_page", "task.collection_list", "task.document_get", "task.get", "task.create", "task.transfer", "task.continue", "task.sprint_list", "task.update_fields", "task.defect_create", "task.defect_update", "task.rename", "task.delete", "task.set_status", "task.report_progress", "task.add_comment", "task.assign",
   "task.activity", "task.dependency_add", "task.dependency_remove",

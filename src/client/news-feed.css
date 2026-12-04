@@ -23,3 +23,7 @@
 .world-digest .news-feed {display:flex;flex-direction:column;}
 .world-digest .news-feed > :not(ul) {flex-shrink:0;}
 .world-digest .news-feed > ul {flex:1 1 auto;min-height:0;}
+
+.news-feed .document-tabs { display:flex;gap:4px;padding-block:6px;border-bottom:1px solid var(--ui-border); }
+.news-feed .document-tabs button { flex:1;min-width:0; }
+.news-feed .document-tabs button[aria-pressed="true"] { background:var(--ui-selected);border-color:var(--ui-accent); }

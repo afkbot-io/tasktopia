@@ -162,10 +162,14 @@ describe("MCP explicit country context", () => {
     const tools = (await client.listTools()).tools;
     const names = tools.map((tool) => tool.name);
     expect(names).toContain("country.get");
+    expect(names).toContain("country.create");
     expect(names).not.toContain("country.get_current");
     expect(names).not.toContain("country.select");
     for (const tool of tools) {
-      if (tool.name === "country.list") continue;
+      if (tool.name === "country.list" || tool.name === "country.create") {
+        expect(tool.inputSchema.properties ?? {}).not.toHaveProperty("countryId");
+        continue;
+      }
       expect(tool.inputSchema.required, `${tool.name} must require countryId`).toContain("countryId");
     }
     expect((await client.listResourceTemplates()).resourceTemplates.map((resource) => resource.uriTemplate))

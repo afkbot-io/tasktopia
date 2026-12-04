@@ -195,13 +195,13 @@ test("attention dims other buildings without camera or terrain changes", async (
     await page.goto("/");
     await openMapCity(page);
     await page.locator(".game-popover > summary").filter({hasText:"Фильтры"}).click();
-    await expect(page.getByRole("navigation", { name: "Фильтры построек" })).toBeVisible();
-    await expect(page.locator(".app-header").getByRole("navigation", { name: "Фильтры построек" })).toBeVisible();
-    await expect(page.locator(".app-header").getByRole("button", { name: "Развитие города" })).toBeVisible();
+    const mapActions = page.getByRole("navigation", { name: "Действия карты" });
+    const menu = mapActions.getByRole("navigation", { name: "Фильтры построек" });
+    await expect(menu).toBeVisible();
+    await expect(mapActions.getByRole("button", { name: "Развитие города" })).toBeVisible();
     const host = page.locator(".world-canvas");
     await expect(host).toHaveAttribute("data-city-scene-commit", "atomic");
     const before = await host.evaluate(el => [el.getAttribute("data-camera-world-x"), el.getAttribute("data-camera-world-y"), el.getAttribute("data-ground-rebuilds")]);
-    const menu = page.getByRole("navigation", { name: "Фильтры построек" });
     let requests = 0;
     page.on("request", req => { if (req.url().includes("/api/map-attention?")) requests++; });
     await menu.getByRole("button", { name: "Мои объекты", exact: true }).click();

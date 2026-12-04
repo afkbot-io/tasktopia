@@ -135,7 +135,7 @@ test('touch: запрет записи прочтения убирает ран�
 });
 
 
-test('touch: событие комментария по WebSocket обновляет ленту через revision без автоматического прочтения', async ({ page }) => {
+test('touch: событие комментария по WebSocket обновляет ленту через revision без автоматического прочтения', { tag: "@compat" }, async ({ page }) => {
   const { bootstrap, tasks } = await session(page); const task = tasks.items[0]!;
   await page.addInitScript(() => {
     const NativeSocket = window.WebSocket, sockets = new Set<WebSocket>(), upgraded = new Set<WebSocket>();

@@ -73,7 +73,7 @@ async function expectConstructionWork(frames: () => Promise<CineSample[]>, taskI
   .toMatchObject({taskId,kind:'CONSTRUCT',phase:'WORK',fromStage,toStage,oldVisible:true,targetVisible:false});
 }
 
-test('реальные MCP комментарии и документы оживляют вход без чтения сцены, серия объединяется, стадия сохраняет дымок', async ({ page }, info) => {
+test('реальные MCP комментарии и документы оживляют вход без чтения сцены, серия объединяется, стадия сохраняет дымок', { tag: "@extended" }, async ({ page }, info) => {
  test.setTimeout(120000); await page.setViewportSize({width:1440,height:1000}); const f=await fixture(page,true);
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  const reads:string[]=[];page.on('request',r=>{const p=new URL(r.url()).pathname;if(r.method()==='GET'&&(/\/scene$|\/world\/viewport|\/chunks\//.test(p)))reads.push(p);});
@@ -85,7 +85,7 @@ test('реальные MCP комментарии и документы ожив
   const negativeAttempts:Record<string,unknown>[]=[];
   const attemptComment=async()=>{
    await f.focus(f.task);
-   await page.locator('.world-menu > summary').click();const preferences=page.locator('.world-preferences:visible');await preferences.locator('> summary').click();await preferences.getByLabel('Детализация').selectOption('NORMAL');await page.keyboard.press('Escape');await page.keyboard.press('Escape');
+   const preferences=page.locator('.world-preferences:visible');await preferences.locator('> summary').click();await preferences.getByLabel('Детализация').selectOption('NORMAL');await page.keyboard.press('Escape');await page.keyboard.press('Escape');
    // This is the steady interactive CPU gate. Initial preparation is covered
    // separately; begin MCP work after a full native timing window and prewarm.
    // Keep NORMAL, DPR, native clocks, the8ms budget and the120s whole-test cap.
@@ -249,7 +249,7 @@ test('touch-sized комментарий в reduced motion статичен, и�
   await expect.poll(async()=>JSON.parse(await f.host.getAttribute('data-task-activity')??'[]')).toEqual(expect.arrayContaining([expect.objectContaining({taskId:f.task.id,static:true,visitors:0,phase:'SIGNAL'})]));
   await page.screenshot({path:info.outputPath('comment-reduced-motion-phone.png')});
   await expect(f.host).toHaveAttribute('data-task-activity','[]',{timeout:6000});
-  await page.locator('.world-menu > summary').click();const preferences=page.locator('.mobile-menu-tools .world-preferences');await preferences.locator('> summary').click();await preferences.getByLabel('Жизнь города').uncheck();await page.keyboard.press('Escape');await page.keyboard.press('Escape');
+  const preferences=page.locator('.world-preferences:visible');await preferences.locator('> summary').click();await preferences.getByLabel('Жизнь города').uncheck();await page.keyboard.press('Escape');await page.keyboard.press('Escape');
   const started=Number(await f.host.getAttribute('data-task-activity-started'));
   await f.call('task.add_comment',{taskId:f.task.id,body:'Не запускать фоновую сцену'});
   await expect(f.host).toHaveAttribute('data-task-activity','[]');
@@ -257,7 +257,7 @@ test('touch-sized комментарий в reduced motion статичен, и�
  }finally{await f.cleanup();}
 });
 
-test('MCP/WebSocket keeps the old building through all stages, delivers a helicopter transfer and leaves ruins after demolition',async({page},info)=>{
+test('MCP/WebSocket keeps the old building through all stages, delivers a helicopter transfer and leaves ruins after demolition', { tag: "@extended" },async({page},info)=>{
  test.setTimeout(180000);
  if(info.project.use.isMobile)expect(page.viewportSize()!.width).toBeLessThan(500);
  else await page.setViewportSize({width:1440,height:1100});
@@ -268,7 +268,6 @@ test('MCP/WebSocket keeps the old building through all stages, delivers a helico
   // This case verifies the complete six-worker presentation. AUTO may trim
   // the crew on an ECONOMY downgrade while retaining the current reveal owner;
   // the separate economy journey covers the bounded crew policy.
-  await page.locator('.world-menu > summary').click();
   const preferences=page.locator('.world-preferences:visible');await preferences.locator('> summary').click();
   await preferences.getByLabel('Детализация').selectOption('NORMAL');await page.keyboard.press('Escape');await page.keyboard.press('Escape');
   await expect(f.host).toHaveAttribute('data-world-quality','NORMAL');
@@ -367,14 +366,18 @@ test('delayed artwork, rapid stage coalescing, rollback, map departure and reduc
  }finally{await f.cleanup();}
 });
 
-test('touch-sized economy mode, trusted sound opt-in and cancellation remain usable',async({page,hasTouch},info)=>{
+test('touch-sized economy mode, trusted sound opt-in and cancellation remain usable', { tag: '@mobile' }, async({page,hasTouch},info)=>{
  test.setTimeout(90000);await page.setViewportSize({width:390,height:844});const f=await fixture(page);
  try{
-  await f.focus(f.task);const menu=page.locator('.world-menu > summary');if(hasTouch)await menu.tap();else await menu.click();const settings=page.locator('.world-preferences:visible');if(hasTouch)await settings.locator('> summary').tap();else await settings.locator('> summary').click();
+  await f.focus(f.task);const settings=page.locator('.world-preferences:visible');if(hasTouch)await settings.locator('> summary').tap();else await settings.locator('> summary').click();
   await settings.getByLabel('Детализация').selectOption('ECONOMY');await settings.getByLabel('Звуки города').check();await expect(settings.getByLabel('Звуки города')).toBeChecked();
   await page.screenshot({path:info.outputPath('mobile-sound-preferences.png')});await page.keyboard.press('Escape');await page.keyboard.press('Escape');
-  await f.call('task.set_status',{taskId:f.task.id,status:'STARTED'});await expect(f.host).toHaveAttribute('data-cinematic-phases',/CONSTRUCT:WORK/);
-  expect(Number(await f.host.getAttribute('data-cinematic-workers'))).toBeLessThanOrEqual(3);
+  const { frames } = await observeCinematics(f.host);
+  await f.call('task.set_status',{taskId:f.task.id,status:'STARTED'});
+  await expectConstructionWork(frames, f.task.id, 1, 2);
+  const workFrames = (await frames()).filter(frame => frame.states.some(state =>
+    state.taskId === f.task.id && state.kind === 'CONSTRUCT' && state.phase === 'WORK'));
+  expect(Math.max(...workFrames.map(frame => frame.workers))).toBeLessThanOrEqual(3);
   await expect.poll(async()=>Number(await f.host.getAttribute('data-city-audio-played'))).toBeGreaterThan(0);
   await page.screenshot({path:info.outputPath('mobile-build-work.png')});
   await page.emulateMedia({reducedMotion:'reduce'});await expect(f.host).toHaveAttribute('data-city-cinematics','0');await expect(f.host).toHaveAttribute('data-city-audio-voices','0');
@@ -390,9 +393,9 @@ test('live cards stay current, reconnect skips old events and failed artwork can
   await expect(page.locator('.task-modal .stage-icon')).toHaveText('2');await expect(f.host).toHaveAttribute('data-cinematic-phases',/CONSTRUCT:WORK/);
   expect(JSON.parse((await f.host.getAttribute('data-cinematic-state'))!)[0]).toMatchObject({fromStage:1,toStage:2,oldVisible:true,targetVisible:false});
   await page.getByRole('button',{name:'Закрыть',exact:true}).click();await expect(f.host).toHaveAttribute('data-city-cinematics','0',{timeout:9000});
-  await page.context().setOffline(true);await expect(page.getByRole('button',{name:'Настройки аккаунта, подключение',exact:true})).toBeVisible({timeout:30000});
+  await page.context().setOffline(true);await expect(page.locator('.workspace-account[data-online=false] .profile-menu > summary')).toBeVisible({timeout:30000});
   await f.call('task.set_status',{taskId:f.task.id,status:'IN_PROGRESS',progress:40});await page.waitForTimeout(11000);
-  await page.context().setOffline(false);await expect(page.getByRole('button',{name:'Настройки аккаунта, в сети',exact:true})).toBeVisible({timeout:30000});
+  await page.context().setOffline(false);await expect(page.locator('.workspace-account[data-online=true] .profile-menu > summary')).toBeVisible({timeout:30000});
   await expect(f.host).toHaveAttribute('data-city-scene-commit','atomic',{timeout:30000});await expect(f.host).toHaveAttribute('data-city-cinematics','0');
   await openCard();await expect(page.locator('.task-modal .stage-icon')).toHaveText('3');await page.getByRole('button',{name:'Закрыть',exact:true}).click();
   const baselineTaskBuildingViews=Number(await f.host.getAttribute('data-task-building-views'));expect(baselineTaskBuildingViews).toBeGreaterThan(1);
@@ -422,10 +425,10 @@ test('live cards stay current, reconnect skips old events and failed artwork can
  }finally{await page.context().setOffline(false);await f.cleanup();}
 });
 
-test('real-clock effects stay within the CPU and retained-heap budgets over repeated updates',async({page,browserName},info)=>{
+test('real-clock effects stay within the CPU and retained-heap budgets over repeated updates', { tag: "@extended" },async({page,browserName},info)=>{
  test.skip(browserName!=='chromium','CDP heap evidence requires Chromium');test.setTimeout(180000);await page.setViewportSize({width:1440,height:1100});const f=await fixture(page);
  try{
-  await f.focus(f.task);await page.locator('.world-menu > summary').click();const preferences=page.locator('.world-preferences:visible');await preferences.locator('> summary').click();await preferences.getByLabel('Детализация').selectOption('NORMAL');await page.keyboard.press('Escape');await page.keyboard.press('Escape');
+  await f.focus(f.task);const preferences=page.locator('.world-preferences:visible');await preferences.locator('> summary').click();await preferences.getByLabel('Детализация').selectOption('NORMAL');await page.keyboard.press('Escape');await page.keyboard.press('Escape');
   const samples:{label:string;cpuP95:number;cpuMax:number;workers:number;ghosts:number}[]=[];
   const sample=async(label:string)=>samples.push(await f.host.evaluate((el,label)=>{const d=(el as HTMLElement).dataset;return {label,cpuP95:Number(d.livingWorldFrameCpuP95Ms),cpuMax:Number(d.livingWorldFrameCpuMaxMs),workers:Number(d.cinematicWorkers),ghosts:Number(d.cityCinematics)};},label));
   await expect(f.host).toHaveAttribute('data-living-world-frame-samples','120',{timeout:30000});await sample('idle baseline');
@@ -501,7 +504,7 @@ clockSceneTest('all seven road scenes dispatch moving services, close and reopen
   // remaining calendar window may admit the next kind during the35s sample.
   // Arrange the first future window through the ordinary preference control.
   const life=async(on:boolean)=>{
-   await page.locator('.world-menu > summary').click();const prefs=page.locator('.world-preferences:visible');await prefs.locator('> summary').click();
+   const prefs=page.locator('.world-preferences:visible');await prefs.locator('> summary').click();
    await prefs.getByLabel('Жизнь города').setChecked(on);await page.keyboard.press('Escape');await page.keyboard.press('Escape');await page.clock.runFor(100);
   };
   await life(false);
@@ -573,14 +576,14 @@ test('park ground changes and demolition overriding unfinished work settle to au
  }finally{await f.cleanup();}
 });
 
-test('native road captures cover every scene without adding standalone props or browser errors',async({page},info)=>{
+test('native road captures cover every scene without adding standalone props or browser errors', { tag: "@extended" },async({page},info)=>{
  test.setTimeout(90000);await page.setViewportSize({width:1440,height:1100});await installSceneClock(page);const f=await fixture(page),kinds=new Set<string>(),errors:string[]=[],standalone:string[]=[];page.on('pageerror',error=>errors.push(error.message));page.on('request',request=>{if(/\/props\/[^/]+\.png/.test(request.url()))standalone.push(request.url());});
  try{
   await f.focus(f.task);await page.clock.pauseAt(await page.evaluate(()=>new Date(Date.now()+2000).toISOString()));
   // A late episode gets its full duration at admission and can overlap the
   // next calendar window. Start before a fresh window, as the physics case does.
   const life=async(on:boolean)=>{
-   await page.locator('.world-menu > summary').click();const prefs=page.locator('.world-preferences:visible');await prefs.locator('> summary').click();
+   const prefs=page.locator('.world-preferences:visible');await prefs.locator('> summary').click();
    await prefs.getByLabel('Жизнь города').setChecked(on);await page.keyboard.press('Escape');await page.keyboard.press('Escape');await page.clock.runFor(100);
   };
   await life(false);

@@ -54,12 +54,12 @@ test('retries a failed second history page before committing a newer WebSocket a
   await expect.poll(() => cursors).toEqual([bootstrap.eventCursor, bootstrap.eventCursor + 500]);
   await expect.poll(() => page.evaluate(() => (window as unknown as { qaWorldSockets(): number }).qaWorldSockets())).toBeGreaterThan(0);
   await page.evaluate(value => (window as unknown as { qaWorldFrame(event: unknown): void }).qaWorldFrame(value), event(501));
-  await expect(page.getByRole('button', { name: 'Настройки аккаунта, подключение', exact: true })).toBeVisible();
+  await expect(page.locator('.workspace-account[data-online=false] .profile-menu > summary')).toBeVisible();
   release();
   await expect.poll(() => cursors).toEqual([
     bootstrap.eventCursor, bootstrap.eventCursor + 500, bootstrap.eventCursor, bootstrap.eventCursor + 500,
   ]);
-  await expect(page.getByRole('button', { name: 'Настройки аккаунта, в сети', exact: true })).toBeVisible();
+  await expect(page.locator('.workspace-account[data-online=true] .profile-menu > summary')).toBeVisible();
   await expect(page.locator('.world-canvas')).toHaveAttribute('data-city-scene-commit', 'atomic');
   expect(errors).toEqual([]);
   await info.attach('replay-recovery', { body: Buffer.from(JSON.stringify({ confirmedCursor: bootstrap.eventCursor, requests: cursors, newerFrame: event(501).id, errors })), contentType: 'application/json' });

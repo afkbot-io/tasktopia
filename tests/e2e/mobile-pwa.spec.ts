@@ -84,8 +84,9 @@ test("mobile viewport keeps controls safe and all map levels accept continuous t
 
   const search = page.getByLabel("Поиск здания по номеру или названию");
   await search.fill("1");
-  await expect(page.getByRole("option").first()).toBeVisible();
-  await page.getByRole("option").first().click();
+  const firstResult = page.getByRole("listbox", { name: "Найденные задачи" }).getByRole("option").first();
+  await expect(firstResult).toBeVisible();
+  await firstResult.click();
   const taskDialog = page.getByRole("dialog");
   await expect(taskDialog).toBeVisible();
   const taskBox = await taskDialog.evaluate((element) => {
@@ -99,7 +100,7 @@ test("mobile viewport keeps controls safe and all map levels accept continuous t
   await taskDialog.getByRole("button", { name: "Закрыть", exact: true }).click();
   await expect(taskDialog).toBeHidden();
 
-  await page.locator(".world-menu > summary").click();
+  await page.locator(".profile-menu > summary").click();
   const profile = page.getByRole("button", { name: "Аккаунт и настройки", exact: true });
   await expect(profile).toBeVisible();
   const profileBox = await profile.boundingBox();
@@ -124,8 +125,8 @@ test("mobile viewport keeps controls safe and all map levels accept continuous t
   const cityLongTasks = await measurePinch(city.locator("canvas"), 1.15);
   await expect.poll(async () => Number(await city.getAttribute("data-render-scale"))).toBeGreaterThan(cityScale);
   await expect(page.locator(".header-city")).toBeInViewport();
-  await expect(page.locator(".header-search")).toBeInViewport();
-  await expect(page.locator(".world-menu > summary")).toBeInViewport();
+  await expect(page.getByRole("combobox", { name: "Поиск здания по номеру или названию" })).toBeInViewport();
+  await expect(page.locator(".profile-menu > summary")).toBeInViewport();
   if (process.env.MOBILE_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.MOBILE_SCREENSHOT_DIR}/${testInfo.project.name}-city.png` });
 
   await openMapPlanet(page);
@@ -245,7 +246,7 @@ test("push opt-in waits for a user gesture and can be disabled from the mobile p
   expect(await page.evaluate(() => (window as typeof window & { __pushPromptCalls?: number }).__pushPromptCalls)).toBe(1);
   expect(methods).toContain("POST");
 
-  await page.locator(".world-menu > summary").click();
+  await page.locator(".profile-menu > summary").click();
   await page.getByRole("button", {name:"Аккаунт и настройки",exact:true}).click();
   const settings = page.getByRole("dialog", { name: "Аккаунт и интеграции" });
   await expect(settings.getByText("Уведомления включены", { exact: true })).toBeVisible();
@@ -256,9 +257,14 @@ test("push opt-in waits for a user gesture and can be disabled from the mobile p
 
 test("PWA открывает обычную ссылку, превью и уведомление сразу карточкой", async ({page,context,browserName}, info) => {
   test.skip(browserName !== "chromium", "Service Worker и Notifications проверяются в Chromium; прямые ссылки отдельно проходят WebKit");
-  await page.request.post("/api/auth/login", {data:{email:"demo@tasktopia.local",password:"tasktopia-demo"}});
-  const b=await (await page.request.get("/api/bootstrap")).json();
-  const task=await (await page.request.get("/api/tasks/resolve?number=1")).json();
+  const login = await page.request.post("/api/auth/login", {data:{email:"demo@tasktopia.local",password:"tasktopia-demo"}});
+  expect(login.ok(), "Demo login").toBe(true);
+  const bootstrap = await page.request.get("/api/bootstrap");
+  expect(bootstrap.ok(), "Demo country").toBe(true);
+  const b = await bootstrap.json();
+  const resolved = await page.request.get("/api/tasks/resolve?number=1");
+  expect(resolved.ok(), "Demo fixture must contain task #1").toBe(true);
+  const task = await resolved.json();
   const target=`/task/1?countryId=${b.country.id}&taskId=${task.id}`;
   const requests:string[]=[];page.on("request",r=>requests.push(new URL(r.url()).pathname));
   await page.goto(target);

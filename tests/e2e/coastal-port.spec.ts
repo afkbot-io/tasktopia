@@ -138,7 +138,7 @@ test("renders a coastal country provisioned outside the display interface",async
     await page.goto("/");
     await page.locator(".country-title-button").click();
     const switcher=page.getByRole("dialog",{name:"Выбор страны"});
-    await expect(switcher.getByRole("button",{name:/Новая страна/})).toHaveCount(0);
+    await expect(switcher.getByRole("button",{name:"Новая страна",exact:true})).toBeVisible();
     await switcher.getByRole("button",{name:/Морской край/}).click();
     await expect(page.locator(".country-title-button")).toContainText("Морской край");
     const bootstrap=await(await page.request.get("/api/bootstrap")).json();

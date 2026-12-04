@@ -13,6 +13,7 @@ let client: Client;
 let service: AppService;
 let countryId: string;
 let task: TaskDto;
+const commentCount = process.env.TEST_SCALE === "true" ? 10_000 : 3;
 const existingBody = "Persisted history ".repeat(4);
 const result = <T>(response: Awaited<ReturnType<Client["callTool"]>>): T => {
   expect(response.structuredContent).toHaveProperty("result");
@@ -30,7 +31,7 @@ beforeAll(async () => {
   task = await service.createTask(countryId, { cityId: city.id, districtId: district.id, title: "Large history task", estimate: 1, idempotencyKey: "history-task" });
   await db.prepare(`INSERT INTO task_comments_v3(id,task_id,body,actor,created_at)
     SELECT gen_random_uuid()::text,?,?,'History fixture',now()+n*interval '1 microsecond'
-    FROM generate_series(1,10000) n`).run(task.id, existingBody);
+    FROM generate_series(1,?::int) n`).run(task.id, existingBody, commentCount);
   const token = await createMcpToken(db, countryId, "History HTTP contract", owner.user.id, { scopes: ["tasks:read", "comments:write"] });
   app = Fastify();
   registerMcpHttp(app, db, service, "http://localhost:3000");
@@ -42,8 +43,8 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(async () => { await client?.close(); await app?.close(); await db?.close(); });
 
-it("keeps real HTTP MCP reads and commands bounded with 10000 comments and replays full compatibility exactly once", async () => {
-  const observations: Record<string, number> = { fixtureComments: 10_000, existingCommentBodyBytes: Buffer.byteLength(existingBody) };
+it("keeps real HTTP MCP reads and commands bounded and replays full history exactly once", async () => {
+  const observations: Record<string, number> = { fixtureComments: commentCount, existingCommentBodyBytes: Buffer.byteLength(existingBody) };
   const call = async (name: string, args: Record<string, unknown>) => {
     const started = performance.now();
     const response = await client.callTool({ name, arguments: { countryId, taskId: task.id, ...args } }, { timeout: 15_000 });
@@ -51,7 +52,7 @@ it("keeps real HTTP MCP reads and commands bounded with 10000 comments and repla
     return { response, elapsedMs: performance.now() - started, bytes: Buffer.byteLength(JSON.stringify(response)) };
   };
   const compact = await call("task.get", { view: "compact" });
-  expect(compact.response.structuredContent).toMatchObject({ result: { kind: "task.card", id: task.id, counts: { comments: 10_000 } } });
+  expect(compact.response.structuredContent).toMatchObject({ result: { kind: "task.card", id: task.id, counts: { comments: commentCount } } });
   expect(result(compact.response)).not.toHaveProperty("comments");
   expect(compact.bytes).toBeLessThan(25_000);
   observations.compactReadBytes = compact.bytes; observations.compactReadMs = compact.elapsedMs;
@@ -72,10 +73,10 @@ it("keeps real HTTP MCP reads and commands bounded with 10000 comments and repla
   const replay = await call("task.add_comment", { ...command, resultMode: "full" });
   const full = result<TaskDto>(replay.response);
   expect(full.id).toBe(task.id);
-  expect(full.comments).toHaveLength(10_001);
+  expect(full.comments).toHaveLength(commentCount + 1);
   const comments = full.comments!;
-  expect(new Set(comments.map(comment => comment.id)).size).toBe(10_001);
-  expect(comments.filter(comment => comment.body === existingBody)).toHaveLength(10_000);
+  expect(new Set(comments.map(comment => comment.id)).size).toBe(commentCount + 1);
+  expect(comments.filter(comment => comment.body === existingBody)).toHaveLength(commentCount);
   expect(comments.filter(comment => comment.body === command.body)).toHaveLength(1);
   expect(await readReceipt()).toEqual(receipt);
   expect((await service.getCountry(countryId)).worldVersion).toBe(version);
@@ -83,7 +84,7 @@ it("keeps real HTTP MCP reads and commands bounded with 10000 comments and repla
     (SELECT COUNT(*)::integer FROM task_comments_v3 WHERE task_id=?) AS comments,
     (SELECT COUNT(*)::integer FROM task_events_v7 WHERE task_id=? AND event_type='COMMENT_ADDED') AS events`)
     .get<{ comments: number; events: number }>(task.id, task.id);
-  expect(persisted).toEqual({ comments: 10_001, events: 1 });
+  expect(persisted).toEqual({ comments: commentCount + 1, events: 1 });
   observations.fullCompatibilityBytes = replay.bytes; observations.fullCompatibilityMs = replay.elapsedMs;
   observations.storedComments = persisted!.comments; observations.storedCommentEvents = persisted!.events;
   console.info("MCP_HTTP_LARGE_HISTORY", JSON.stringify(observations));

@@ -39,7 +39,7 @@ test('real city exposes six education families, safe event pads and connected tr
 });
 
 for (const kind of ['OPEN_SCHOOL', 'OPEN_KINDERGARTEN', 'OPEN_SHOP', 'OPEN_FIRE', 'OPEN_BUILDING'] as const) {
-  test(`fresh MCP completion reveals ${kind} once after construction and never replays on reload`, async ({ page }, info) => {
+  test(`fresh MCP completion reveals ${kind} once after construction and never replays on reload`, { tag: kind === "OPEN_SCHOOL" ? [] : "@extended" }, async ({ page }, info) => {
     test.setTimeout(90000); const f = await everydayFixture(page), errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
     try {
       await f.focus(f.pendingSchool);
@@ -230,13 +230,14 @@ clockSceneTest('paused scene preparation advances a released renderer frame befo
     expect(before.visible, 'The regression must require an actual camera pan').toBe(false);
     await expect.poll(() => f.host.evaluate(el => {
       const d = (el as HTMLElement).dataset, now = Number(d.roadEventServerNow), start = Number(d.everydayNextStart);
-      return d.ambientAssets === 'ready' && Number.isFinite(now) && Number.isFinite(start) && start > now + 2400;
+      return d.ambientAssets === 'ready' && Number.isFinite(now) && Number.isFinite(start) && start > now + 3500;
     }), { timeout: 15_000, message: 'The real everyday director must publish a future event before the controlled clock pause' }).toBe(true);
     await page.clock.pauseAt(await page.evaluate(() => new Date(Date.now() + 2000).toISOString()));
     const serverNow = Number(await f.host.getAttribute('data-road-event-server-now'));
     const eventStart = Number(await f.host.getAttribute('data-everyday-next-start'));
     expect(Number.isFinite(serverNow) && Number.isFinite(eventStart)).toBe(true);
-    expect(eventStart, 'The selected real event must still be in the future').toBeGreaterThan(serverNow + 400);
+    // Keep room for the delayed RAF after the fixed 400ms preparation.
+    expect(eventStart, 'The selected real event must leave time for the controlled camera preparation').toBeGreaterThan(serverNow + 1000);
     await page.evaluate(() => {
       const target = window as Window & { __qaPanFrameGate?: PanFrameGate };
       const request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
@@ -316,15 +317,19 @@ for (const targetKind of ['BREAKDOWN', 'WATER'] as const) {
       let targetAttempts=0;
       for (let attempt = 0; attempt < 21 && targetAttempts<3 && seen.size < 1; attempt++) {
         const next = Number(await f.host.getAttribute('data-road-event-next-start')); await seek(page, f.host, next + 300);
-        const kind = (await f.host.getAttribute('data-road-event'))!;
-        const startedAt = Number(await f.host.getAttribute('data-road-event-server-now'));
-        windows.push({attempt,startedAt,kind});
-        if (kind !== targetKind) { await page.clock.fastForward(35000); await page.clock.runFor(100); continue; }
+        const admitted = await safe(f.host);
+        const kind = admitted.roadEvent, startedAt = Number(admitted.roadEventServerNow);
+        windows.push({attempt,startedAt,kind,phase:admitted.roadEventPhase});
+        // A late admission can carry its final phase into the next calendar
+        // window. A full delivery attempt must begin in the arrival phase.
+        if (kind !== targetKind || admitted.roadEventPhase !== 'ARRIVE') {
+          await page.clock.fastForward(35000); await page.clock.runFor(100); continue;
+        }
         targetAttempts++;
-        expect(await f.host.getAttribute('data-road-service-arrived')).toBe('false');
-        expect(await f.host.getAttribute('data-road-cargo-loaded')).toBe('false');
-        expect(Number(await f.host.getAttribute('data-road-closed-cells'))).toBe(3);
-        const admitted = await safe(f.host), phases = new Set<string>();
+        expect(admitted.roadServiceArrived).toBe('false');
+        expect(admitted.roadCargoLoaded).toBe('false');
+        expect(Number(admitted.roadClosedCells)).toBe(3);
+        const phases = new Set<string>([admitted.roadEventPhase]);
         let arrived = false, loaded = false;
         // The public server clock can slew backwards by10%. Deliver every
         // physical frame until31s of that clock elapsed, within35 one-second
@@ -382,7 +387,7 @@ test('touch-sized everyday city keeps preferences, sound opt-in, motion cancella
     await f.focus(f.pendingSchool);
     cinematicFrames=await observeCinematics(f.host);
     await f.service.activateDistrict(f.user.countryId, f.pendingSchool.districtId, crypto.randomUUID());
-    const menu = page.locator('.world-menu > summary'); if (hasTouch) await menu.tap(); else await menu.click();
+
     const prefs = page.locator('.world-preferences:visible'); if (hasTouch) await prefs.locator('> summary').tap(); else await prefs.locator('> summary').click();
     await prefs.getByLabel('Детализация').selectOption('ECONOMY'); await prefs.getByLabel('Звуки города').check();
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
@@ -430,7 +435,7 @@ async function safe(host: Locator) {
   return state;
 }
 async function setSceneLife(page: Page, on: boolean) {
-  await page.locator('.world-menu > summary').click(); const prefs = page.locator('.world-preferences:visible'); await prefs.locator('> summary').click();
+  const prefs = page.locator('.world-preferences:visible'); await prefs.locator('> summary').click();
   await prefs.getByLabel('Жизнь города').setChecked(on); await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.clock.runFor(100);
 }
 
@@ -1019,7 +1024,7 @@ test('an accepted school construction still opens after a public quality downgra
     await expect(f.host).toHaveAttribute('data-ambient-assets','ready');
     await expect(f.host).toHaveAttribute('data-camera-presentation-pending','false');
     await f.service.activateDistrict(f.user.countryId,f.pendingSchool.districtId,crypto.randomUUID());
-    const preferences=page.locator('.map-toolbar-actions > nav > .world-preferences');
+    const preferences=page.locator('.workspace-map-actions > .world-preferences');
     await expect(preferences).toBeVisible();
     await preferences.locator(':scope > summary').click();
     const quality=preferences.getByLabel('Детализация');

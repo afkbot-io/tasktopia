@@ -1,3 +1,4 @@
+import { countryCreation, countryTerrainProfile, projectLifecycle } from "./project-lifecycle";
 import type { IncomingHttpHeaders } from "node:http";
 import { createMcpHandler, McpServer, ResourceTemplate, type AuthInfo, type McpHttpHandler } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -5,9 +6,9 @@ import { taskCollectionPageSchema, taskListPageSchema } from "./task-read-schema
 import { readMcpArchiveRecords, readMcpCities, readMcpCity, readMcpCountries, readMcpCountryCounts, readMcpDistricts } from "./mcp-read-models";
 import { BUILDING_CATALOG } from "../shared/catalog";
 import type { AppService } from "./app-service";
-import { DomainError } from "./app-service";
+import { DomainError } from "./domain-error";
 import type { Db } from "./db";
-import { authenticateMcpToken, countryRole, listAccessibleCountries } from "./auth";
+import { authenticateMcpToken, countryRole, createCountry, deleteOwnedCountry, listAccessibleCountries } from "./auth";
 import { MCP_READ_SCOPES, type CountryRole, type McpScope, type TaskDto } from "../shared/contracts";
 import { config } from "./config";
 import { APP_VERSION } from "./version";
@@ -81,6 +82,7 @@ export async function createMcpServer(db: Db, service: AppService, identity: Mcp
     instructions: [
       "Tasktopia turns work into a living country: countries contain cities, cities contain districts, and tasks become buildings.",
       "Start with country.list, then pass the chosen countryId to every country-scoped tool. MCP tools never read or change the country selected in the web UI.",
+      "country.create is account-scoped and keeps the selected web country. With explicit country:write, an owner may manage country.set_lifecycle or use country.delete after explicit confirmation and exact confirmName. city.set_lifecycle uses cities:write. COMPLETED requires a result comment.",
       "Prefer view=compact for country/city/district/archive metadata lists and country/city/task cards. Continue nextCursor with identical scope/filters; use task.list_page instead of loading the full task catalog. Read only needed task.collection_list pages and task.document_get documents. Use resultMode=compact for comment/progress/status receipts; full remains the compatible legacy response.",
       "Every write requires a stable idempotencyKey. Reuse it only for an identical retry.",
       "District capacitySp is an advisory workload target and never blocks task creation.",
@@ -154,6 +156,51 @@ export async function createMcpServer(db: Db, service: AppService, identity: Mcp
       return response(await Promise.all((await listAccessibleCountries(db, identity.userId)).map(async (access) => ({
                                                 ...await service.getCountry(access.id), role: access.role, memberCount: access.memberCount,
                                               }))));
+    } catch (error) { return failure(error); }
+  });
+
+  server.registerTool("country.create", {
+    description: "Создать отдельную страну под аккаунтом токена. Не меняет страну, выбранную в веб-интерфейсе.",
+    inputSchema: z.object(countryCreation).strict(), annotations: { idempotentHint: true },
+  }, async input => {
+    try {
+      requireScope(identity, "country:write");
+      const id = await createCountry(db, identity.userId, input.name, countryTerrainProfile(input.landscape),
+        {idempotencyKey: input.idempotencyKey, select: false});
+      return response(await service.getCountry(id));
+    } catch (error) { return failure(error); }
+  });
+
+  server.registerTool("country.set_lifecycle", {
+    description: "Архивировать, завершить, закрыть или открыть страну. При завершении нужен итоговый комментарий.",
+    inputSchema: z.object({ countryId: countryIdSchema, ...projectLifecycle }).strict(),
+    annotations: { idempotentHint: true },
+  }, async ({countryId, ...input}) => {
+    try {
+      await requireCountryAccess(db, identity, countryId, "country:write");
+      return response(await service.updateProjectLifecycle(countryId, null, identity.userId, input));
+    } catch (error) { return failure(error); }
+  });
+
+  server.registerTool("country.delete", {
+    description: "Безвозвратно удалить принадлежащую аккаунту страну и её данные. Сначала прочитайте страну и дочерние данные, получите явное согласие человека и передайте точное текущее название. Нужна другая доступная страна.",
+    inputSchema: z.object({ countryId: countryIdSchema, confirmName: z.string().min(2).max(100) }).strict(),
+    annotations: { destructiveHint: true },
+  }, async ({countryId, confirmName}) => {
+    try {
+      await requireCountryAccess(db, identity, countryId, "country:write");
+      return response(await deleteOwnedCountry(db, identity.userId, countryId, confirmName));
+    } catch (error) { return failure(error); }
+  });
+
+  server.registerTool("city.set_lifecycle", {
+    description: "Архивировать, завершить, закрыть или открыть город. История карты сохраняется, при завершении нужен итоговый комментарий.",
+    inputSchema: z.object({ countryId: countryIdSchema, cityId: z.string().uuid(), ...projectLifecycle }).strict(),
+    annotations: { idempotentHint: true },
+  }, async ({countryId, cityId, ...input}) => {
+    try {
+      await requireCountryAccess(db, identity, countryId, "cities:write");
+      return response(await service.updateProjectLifecycle(countryId, cityId, identity.userId, input));
     } catch (error) { return failure(error); }
   });
 

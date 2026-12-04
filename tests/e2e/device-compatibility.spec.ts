@@ -14,7 +14,7 @@ test("вход, карта, панели и карточка удобны на �
   await expect(page.locator(".planet-atlas")).toHaveAttribute("data-planet-ready", "true");
   await openMapCity(page);
   await expect(page.locator(".world-canvas")).toHaveAttribute("data-city-scene-commit", "atomic");
-  const menu = page.getByLabel("Меню", { exact: true });
+  const menu = page.locator(".profile-menu > summary");
   if (hasTouch) await menu.tap(); else await menu.click();
   await page.getByRole("button", { name: "Аккаунт и настройки", exact: true }).click();
   const account = page.locator(".settings-panel");

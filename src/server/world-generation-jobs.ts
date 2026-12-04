@@ -2,7 +2,7 @@ import type { GenerationDispatcherStats, GenerationWorkerStats, WorldGenerationQ
 import { createHash, randomUUID } from "node:crypto";
 import postgres from "postgres";
 import type { AppService } from "./app-service";
-import { DomainError } from "./app-service";
+import { DomainError } from "./domain-error";
 import type { Db } from "./db";
 import { now } from "./db";
 import { startBackgroundPoll } from "./background-poll";

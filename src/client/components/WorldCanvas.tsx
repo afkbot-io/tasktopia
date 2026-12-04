@@ -1915,7 +1915,7 @@ export function WorldCanvas({ initialView,restoreView,onViewChange, viewReaderRe
         const flight=airViews.find(record=>record.plan.vehicleId===vehicleId);
         if(flight){const {plan}=flight,state=sampleCityAirService(plan,now),route=metadataRoute(plan.route.id)??metadataRoute(plan.schedule.id);
           return transportInspection({schedule:plan.schedule,routeId:plan.route.id,fleetIndex:plan.fleetIndex,localStopId:plan.airport.taskId,
-            localName,remoteName:route?.destinationName,title:"Самолёт",phase:state.phase,position:state.point,visible:state.visible&&flight.view.visible,
+            localName,remoteName:plan.offMap ? "За пределами карты" : route?.destinationName,title:"Самолёт",phase:state.phase,position:state.point,visible:state.visible&&flight.view.visible,
             task:{countryId,taskId:plan.airport.taskId},time:now,passengers});}
         const train=trainViews.find(record=>record.plan.vehicleId===vehicleId);
         if(train){const {plan}=train,state=sampleCityRailService(plan,now),route=cityScene.railConnections?.find(route=>route.id===plan.routeId);

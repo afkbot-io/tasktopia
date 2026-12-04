@@ -32,7 +32,7 @@ describe("public AI integration guide", () => {
     expect(guide).toContain("OPEN → IN_PROGRESS → VERIFYING → FIXED");
     expect(guide).toContain("completion is rejected while any\nlinked defect is not `FIXED`");
     expect(guide).toContain("across all cities in the\nrequested country");
-    expect(guide).toContain("Every tool except `country.list` requires an explicit `countryId`");
+    expect(guide).toContain("Every tool except `country.list` and `country.create` requires an explicit `countryId`");
     expect(guide).toContain("`tasktopia://countries/{countryId}`");
     expect(guide).toContain("`tasktopia://catalog/buildings`");
     for (const tool of documentedTools) expect(guide).toContain(`\`${tool}\``);
@@ -78,7 +78,7 @@ describe("public AI integration guide", () => {
     expect(guide).toContain("`assigneeRole`");
     expect(guide).toContain("`forUserEmail`");
     expect(guide).toContain("Base64");
-    expect(guide).toContain("обязательный `countryId`");
+    expect(guide).toContain("необходим явный `countryId`");
     for (const tool of documentedTools) expect(guide).toContain(`\`${tool}\``);
   });
 });

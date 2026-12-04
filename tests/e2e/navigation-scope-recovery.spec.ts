@@ -45,7 +45,7 @@ test('touch: late initial country selection cannot replace the new session after
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   try {
     await page.goto(`/?countryId=${foreign}`); await expect.poll(() => selections).toBe(1);
-    await page.getByLabel('Меню', { exact: true }).click(); await page.getByRole('button', { name: 'Аккаунт и настройки', exact: true }).click();
+    await page.locator(".profile-menu > summary").click(); await page.getByRole('button', { name: 'Аккаунт и настройки', exact: true }).click();
     const logout = page.waitForResponse(response => response.url().endsWith('/api/auth/logout'));
     await page.getByRole('button', { name: 'Выйти из аккаунта', exact: true }).click(); expect((await logout).ok()).toBe(true);
     await expect(page.getByLabel('Email', { exact: true })).toBeVisible();

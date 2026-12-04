@@ -67,12 +67,20 @@ test('real MCP notices coalesce, leave compact map space and preserve their late
     const viewport=page.viewportSize()!,mobile=viewport.width<=600;
     if(info.project.use.isMobile)expect(viewport.width).toBeLessThan(500);
     await expect(visible).toHaveCount(mobile?1:3);
-    const latest=cards.last(),box=(await latest.boundingBox())!,toolbar=(await page.locator('.map-toolbar').boundingBox())!,nav=(await page.locator('.map-level-nav').boundingBox())!;
+    const latest=visible.last();
+    await expect(latest.locator('.realtime-notice-content')).toHaveAccessibleName(new RegExp(tasks[2]!.title.slice(0,20)));
+    const {box,toolbar,nav,close}=await latest.evaluate(notice=>{
+      const bounds=(element:Element)=>{
+        const {x,y,width,height}=element.getBoundingClientRect();
+        return {x,y,width,height};
+      };
+      return {box:bounds(notice),toolbar:bounds(document.querySelector('.workspace-header')!),
+        nav:bounds(document.querySelector('.map-level-nav')!),close:bounds(notice.querySelector('.realtime-notice-close')!)};
+    });
+    expect(box.height).toBeGreaterThan(0);
     expect(box.y).toBeGreaterThanOrEqual(toolbar.y+toolbar.height);
     expect(box.y+box.height).toBeLessThan(nav.y);
-    const close=(await latest.getByRole('button',{name:'Закрыть уведомление'}).boundingBox())!;
     expect(close.width).toBeGreaterThanOrEqual(44);expect(close.height).toBeGreaterThanOrEqual(44);
-    await expect(latest.locator('.realtime-notice-content')).toHaveAccessibleName(new RegExp(tasks[2]!.title.slice(0,20)));
     if(mobile){
       expect(box.height).toBeLessThanOrEqual(96);
       // Hidden historical groups must not leave focusable buttons on phones.

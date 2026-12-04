@@ -60,7 +60,7 @@ test('touch: каталог районов и задач открывается 
   const bootstrap=await session(page);expect(bootstrap.initialCity).toBeTruthy();
   const cityPageResponse=await page.request.get(`/api/tasks/list-page?${new URLSearchParams({countryId:bootstrap.country.id,cityId:bootstrap.initialCity!.id,limit:'50'})}`);expect(cityPageResponse.ok()).toBe(true);const cityPage=await cityPageResponse.json() as TaskListPageDto;
   const query=cityPage.items[0]!.title.match(/^[^\d]+/)?.[0].trim()??cityPage.items[0]!.title;await page.goto('/');
-  const menu=page.getByLabel('Меню',{exact:true});await menu.focus();await page.keyboard.press('Enter');await page.getByRole('button',{name:'Города',exact:true}).focus();await page.keyboard.press('Enter');
+  await page.getByRole('button',{name:'Города',exact:true}).focus();await page.keyboard.press('Enter');
   let drawer=page.getByRole('complementary',{name:'Города'});await expect(drawer).toBeVisible();
   const districts=drawer.getByRole('button',{name:`Районы города ${bootstrap.initialCity!.name}`,exact:true});await districts.focus();await page.keyboard.press('Enter');
   drawer=page.getByRole('complementary',{name:'Районы города'});await expect(drawer.getByRole('heading',{name:/Районы/})).toBeFocused();
@@ -86,7 +86,7 @@ test('touch: сочетание подсветки переиспользует 
 });
 
 test('touch: настройки аккаунта позволяют показать каждый пароль без изменения аккаунта',async({page})=>{
-  await session(page);let writes=0;await page.route('**/api/account/password',route=>{writes++;return route.abort();});await page.goto('/');await page.getByLabel('Меню',{exact:true}).click();await page.getByRole('button',{name:'Аккаунт и настройки',exact:true}).click();
+  await session(page);let writes=0;await page.route('**/api/account/password',route=>{writes++;return route.abort();});await page.goto('/');await page.locator(".profile-menu > summary").click();await page.getByRole('button',{name:'Аккаунт и настройки',exact:true}).click();
   for(const label of ['Текущий пароль','Новый пароль','Повторите новый пароль']){
     const input=page.getByLabel(label,{exact:true});await input.fill('local-test-password');await page.getByRole('button',{name:`Показать пароль: ${label}`,exact:true}).click();await expect(input).toHaveAttribute('type','text');await expect(input).toHaveValue('local-test-password');
     await page.getByRole('button',{name:`Скрыть пароль: ${label}`,exact:true}).click();await expect(input).toHaveAttribute('type','password');

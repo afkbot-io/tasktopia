@@ -1,3 +1,4 @@
+import { countryAirportReservations } from "./city-airport-reservations";
 import type { Db } from "../db";
 import type { CompiledBlockLayoutV1 } from "../../shared/block-world";
 import type { Rect } from "../../shared/contracts";
@@ -6,14 +7,9 @@ import { airportSiteReservations, planAirportSite, type AirportSitePlan } from "
 import { isBuildableTerrain,terrainAt } from "../../shared/world-terrain";
 import { parseWorldTerrainProfile } from "../../shared/world-terrain-profile";
 import { BlockPlacementError } from "./block-layout-compiler";
-import { countryTransitStopReservations } from './city-transit-stop-store';
+import { countryTransitStopReservations } from './city-transit-stop-reservations';
 export type CityAirportSite={taskId:string;stage:number;plan:AirportSitePlan|null;reason:"NO_AIRFIELD"|null};
-/** Persisted pads outlive a demolished terminal as protected historical land. */
-export async function countryAirportReservations(db:Db,countryId:string,purpose:"PARCEL"|"ROAD"="PARCEL",excludeTaskId?:string):Promise<Rect[]>{
-  const rows=await db.prepare(`SELECT a.geometry_json FROM city_airport_sites_v1 a JOIN city_layouts_v1 l ON l.id=a.layout_id
-    WHERE l.country_id=? AND l.status='ACTIVE' AND (?::text IS NULL OR a.task_id<>?)`).all<{geometry_json:AirportSitePlan|null}>(countryId,excludeTaskId??null,excludeTaskId??null);
-  return rows.flatMap(row=>airportSiteReservations(row.geometry_json,purpose));
-}
+export { countryAirportReservations } from "./city-airport-reservations";
 export async function readCityAirportSites(db:Db,layout:CompiledBlockLayoutV1,obstacles:readonly Rect[]=[],roads:readonly Rect[]=[],retryUnavailable=false):Promise<CityAirportSite[]>{
   const placements=layout.placements.filter(p=>p.serviceRole==="AIRPORT");if(!placements.length)return [];
   const stored=new Map((await db.prepare("SELECT task_id,geometry_json FROM city_airport_sites_v1 WHERE layout_id=?")

@@ -13,8 +13,8 @@ test("архив, его ошибки и история участка чита�
   const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", "tests/fixtures/seed-forest-ui.ts", bootstrap.country.id, bootstrap.initialCity.id]);
   const { record, task } = JSON.parse(stdout) as { record: ArchiveRecordDto; task: TaskDto };
   await page.goto("/");
-  await page.getByLabel("Меню", { exact: true }).click();
-  await page.getByRole("button", { name: "Архив проекта", exact: true }).click();
+  await page.getByRole("button", { name: "Сводка", exact: true }).click();
+  await page.getByRole("button", { name: "Архив", exact: true }).click();
   await page.getByRole("button", { name: new RegExp(record.title) }).click();
   const modal = page.locator(".archive-record-modal");
   await expect(modal.getByRole("heading", { name: record.title })).toBeVisible();
@@ -25,8 +25,7 @@ test("архив, его ошибки и история участка чита�
     await page.screenshot({ path: info.outputPath(`archive-${width}.png`) });
   }
   await page.keyboard.press("Escape");
-  await page.getByLabel("Меню", { exact: true }).click();
-  await page.getByRole("button", { name: "Архив проекта", exact: true }).click();
+
   await page.route(`**/api/archive/records/${record.id}`, route => route.fulfill({ status: 503, json: { message: "Архив временно недоступен" } }));
   await page.getByRole("button", { name: new RegExp(record.title) }).click();
   await expect(modal.getByRole("alert")).toContainText("Архив временно недоступен");
@@ -35,7 +34,7 @@ test("архив, его ошибки и история участка чита�
   await page.keyboard.press("Escape");
   await page.unroute(`**/api/archive/records/${record.id}`);
   // The record closes independently. Finish the archive journey before panning.
-  await page.getByRole("button", { name: "Закрыть список", exact: true }).click();
+  await page.getByRole("button", { name: "Карта", exact: true }).click();
   await openMapCity(page);
   const world = page.locator(".world-canvas");
   await expect(world).toHaveAttribute("data-city-scene-commit", "atomic");

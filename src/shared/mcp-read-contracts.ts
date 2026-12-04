@@ -1,9 +1,9 @@
 import type { ArchiveRecordDto, CityDto, CountryDto, CountryRole, DistrictDto } from "./contracts";
 
-export type McpCountryMetadata = Pick<CountryDto, "id" | "name" | "worldVersion" | "createdAt"> & {
+export type McpCountryMetadata = Pick<CountryDto, "id" | "name" | "worldVersion" | "createdAt" | "status" | "lifecycleComment" | "lifecycleChangedAt"> & {
   role: CountryRole; memberCount: number;
 };
-export type McpCityMetadata = Pick<CityDto, "id" | "name" | "status" | "center" | "bounds" | "styleId" | "morphology" | "createdAt"> & {
+export type McpCityMetadata = Pick<CityDto, "id" | "name" | "status" | "center" | "bounds" | "styleId" | "morphology" | "createdAt" | "lifecycleComment" | "lifecycleChangedAt"> & {
   districtCount: number; taskCount: number;
 };
 export type McpDistrictMetadata = Pick<DistrictDto, "id" | "cityId" | "name" | "status" | "deadline" | "capacitySp" | "archetype" | "color" | "createdAt"> & {

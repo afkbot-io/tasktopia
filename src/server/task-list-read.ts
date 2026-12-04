@@ -1,6 +1,6 @@
 import { isExactCursorTimestamp } from "./task-collection-read";
 import type { Db, Row } from "./db";
-import { DomainError } from "./app-service";
+import { DomainError } from "./domain-error";
 import type { TaskPriority, TaskStatus, WorkItemType } from "../shared/contracts";
 
 export type TaskListFilters = {

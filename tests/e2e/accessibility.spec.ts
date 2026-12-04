@@ -1,3 +1,4 @@
+import { openAccountSettings } from "./map-navigation";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
@@ -14,7 +15,7 @@ test("authentication and MCP settings have no serious accessibility violations",
   await page.getByLabel("Email").fill("demo@tasktopia.local");
   await page.getByLabel("Пароль", { exact: true }).fill("tasktopia-demo");
   await page.getByRole("button", { name: "Открыть страну" }).click();
-  await page.getByRole("button", { name: "Настройки аккаунта" }).click();
+  await openAccountSettings(page);
   await expect(page.getByRole("dialog")).toBeVisible();
   // The lazy loading dialog deliberately traps focus on its only control.
   await expect(page.getByRole("heading", { name: "Аккаунт и интеграции" })).toBeVisible();

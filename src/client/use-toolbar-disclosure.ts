@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 
-/** All header disclosures share outside/Escape behavior, including keyboard
- * activation. Nested mobile tools keep their parent menu open. */
+/** Map and account disclosures close on outside clicks, Escape and another disclosure opening. */
 export function useToolbarDisclosure() {
   const root = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -12,7 +11,7 @@ export function useToolbarDisclosure() {
     };
     const toggle = () => {
       if (!node.open) return;
-      for (const other of document.querySelectorAll<HTMLDetailsElement>('.map-toolbar details[open]')) {
+      for (const other of document.querySelectorAll<HTMLDetailsElement>('.workspace-header details[open], .workspace-map-tools details[open]')) {
         if (other !== node && !other.contains(node) && !node.contains(other)) other.open = false;
       }
     };

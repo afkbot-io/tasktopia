@@ -75,17 +75,11 @@ clockSceneTest('a completed neighbourhood uses real residents through arrival, a
   const world = page.locator('.world-canvas');await expect(world).toHaveAttribute('data-loading', 'false', { timeout: 45_000 });
   await expect(world).toHaveAttribute('data-mobility-ready', 'true', { timeout: 15_000 });await expect(world).toHaveAttribute('data-movement-preparing', 'false');
   await pauseInstalledClock(page);
-  let preferences = page.locator('.map-toolbar-actions > nav > .world-preferences');
-  if (!await preferences.isVisible()) {
-    const menu = page.locator('.world-menu');
-    if (await menu.getAttribute('open') === null) { if (hasTouch) await menu.locator(':scope > summary').tap();else await menu.locator(':scope > summary').click(); }
-    preferences = menu.locator('.mobile-menu-tools .world-preferences');
-  }
-  await preferences.locator(':scope > summary').click();await preferences.getByLabel('Жизнь города').setChecked(true);await page.keyboard.press('Escape');
-  const menu=page.locator('.world-menu');
-  if(await menu.isVisible()&&await menu.getAttribute('open')!==null){
-    if(hasTouch)await menu.locator(':scope > summary').tap();else await menu.locator(':scope > summary').click();
-  }
+  const preferences = page.locator(".workspace-map-actions > .world-preferences");
+  const preferencesTrigger = preferences.locator(":scope > summary");
+  if (hasTouch) await preferencesTrigger.tap(); else await preferencesTrigger.click();
+  await preferences.getByLabel("Жизнь города").setChecked(true);
+  await page.keyboard.press("Escape");
   type Participant = { id: string; position: Cell; visit?: { id: string; arrived: boolean } };
   const people = async () => JSON.parse((await world.getAttribute('data-city-life-actors'))!) as Participant[];
   let plan!:CityLifePlan,initial:Participant[]=[],arrived:Participant[]=[],leaving:Participant[]=[];

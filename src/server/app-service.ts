@@ -1,3 +1,5 @@
+import { DomainError } from "./domain-error";
+import { projectLifecycleDto, type LifecycleInput } from "./project-lifecycle";
 import type { AppServiceRuntimeStats, CacheCounters } from "./runtime-stat-contracts";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { createSceneSpatialIndex, type ViewportSpatialSnapshot } from "./world/scene-spatial-index";
@@ -157,11 +159,7 @@ type DistrictWorkload = {
   completedSp: number; carriedOutCount: number;
 };
 
-export class DomainError extends Error {
-  constructor(public readonly code: string, message: string) {
-    super(message);
-  }
-}
+export { DomainError } from "./domain-error";
 
 class StaleChunkBuildError extends Error {}
 
@@ -181,6 +179,7 @@ function cityDto(row: Row): CityDto {
     goal: String(row.goal ?? ""),
     acceptanceCriteria: String(row.acceptance_criteria ?? ""),
     deadline: row.deadline ? String(row.deadline) : null,
+    ...projectLifecycleDto(row),
     status: String(row.status) as CityDto["status"],
     center: { x: Number(row.center_x), y: Number(row.center_y) },
     bounds: json<Rect>(row.bounds_json),
@@ -563,7 +562,7 @@ export class AppService {
     // country. Metadata, status and defect changes remain chunk-local.
     const boundedMutation = new Set([
       "task.status_changed", "task.fields_updated", "task.defect_created", "task.defect_updated",
-      "task.renamed", "city.updated", "city.renamed", "district.updated", "district.renamed",
+      "task.renamed", "city.updated", "city.lifecycle_updated", "city.renamed", "district.updated", "district.renamed",
       "district.activated", "district.completed",
       "archive.record_created", "archive.record_deleted",
     ]).has(event.type);
@@ -804,7 +803,7 @@ export class AppService {
       (SELECT COUNT(*) FROM tasks_v3 t JOIN cities_v3 c ON c.id = t.city_id WHERE c.country_id = ? AND t.status <> 'COMPLETED') AS unfinished_buildings,
       (SELECT COALESCE(MAX(id), 0) FROM events WHERE country_id = ?) AS event_cursor`)
                       .get(user.countryId, user.countryId, user.countryId, user.countryId, user.countryId, user.countryId) as Row;
-    const initialCityRow = await this.db.prepare("SELECT * FROM cities_v3 WHERE country_id = ? ORDER BY created_at LIMIT 1").get(user.countryId) as Row | undefined;
+    const initialCityRow = await this.db.prepare("SELECT * FROM cities_v3 WHERE country_id = ? ORDER BY (status = 'ACTIVE') DESC, created_at, id LIMIT 1").get(user.countryId) as Row | undefined;
     const published = await this.db.prepare(`SELECT
       MIN((bounds_json->>'minX')::integer) AS min_x,
       MIN((bounds_json->>'minY')::integer) AS min_y,
@@ -1026,8 +1025,42 @@ export class AppService {
     return {
       id: String(row.id), name: String(row.name), description: String(row.description ?? ""), goal: String(row.goal ?? ""),
       productContext: String(row.product_context ?? ""), successCriteria: String(row.success_criteria ?? ""), constraints: String(row.constraints ?? ""),
+      ...projectLifecycleDto(row),
       worldVersion: Number(row.world_version), generatorVersion: "block-v1", createdAt: String(row.created_at),
     };
+  }
+
+  async updateProjectLifecycle(
+    countryId: string, cityId: string | null, actorUserId: string, input: LifecycleInput,
+  ): Promise<CountryDto | CityDto> {
+    const comment = input.comment?.trim() || null;
+    if (input.status === "COMPLETED" && !comment) {
+      throw new DomainError("INVALID_INPUT", "Укажите итог завершённой работы");
+    }
+    const entity = cityId ? "city" : "country";
+    const requireEditor = async () => {
+      const member = await this.db.prepare("SELECT role FROM country_members WHERE country_id=? AND user_id=?").get<{role: string}>(countryId, actorUserId);
+      if (!member || member.role === "VIEWER" || (!cityId && member.role !== "OWNER")) {
+        throw new DomainError("FORBIDDEN", "Недостаточно прав для изменения статуса");
+      }
+    };
+    await requireEditor();
+    return this.mutate(countryId, `${entity}.lifecycle.v1`, input.idempotencyKey, { cityId, actorUserId, ...input }, async () => {
+      await requireEditor();
+      const changedAt = now();
+      const row = cityId
+        ? await this.db.prepare(`UPDATE cities_v3 SET status=?, lifecycle_comment=?, lifecycle_changed_at=?
+          WHERE id=? AND country_id=? RETURNING *`).get(input.status, comment, changedAt, cityId, countryId)
+        : await this.db.prepare(`UPDATE countries SET status=?, lifecycle_comment=?, lifecycle_changed_at=?
+          WHERE id=? RETURNING *`).get(input.status, comment, changedAt, countryId);
+      if (!row) throw new DomainError("NOT_FOUND", cityId ? "Город не найден" : "Страна не найдена");
+      return {
+        data: cityId ? cityDto(row) : await this.getCountry(countryId),
+        eventType: `${entity}.lifecycle_updated`,
+        eventPayload: { cityId, actorUserId, status: input.status, comment, changedAt,
+          ...(cityId ? { affectedBounds: cityDto(row).bounds } : {}) },
+      };
+    });
   }
 
   async updateCountryProfile(countryId: string, input: {

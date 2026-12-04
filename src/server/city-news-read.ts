@@ -1,6 +1,6 @@
 import type { Db, Row } from "./db";
 import type { CityNews, CityNewsItem, CityNewsKind } from "../shared/city-news";
-import { DomainError } from "./app-service";
+import { DomainError } from "./domain-error";
 import { isExactCursorTimestamp } from "./task-collection-read";
 
 export type CityNewsOptions = { limit?: number; cursor?: string; kind?: CityNewsKind };

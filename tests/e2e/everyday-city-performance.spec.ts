@@ -13,7 +13,6 @@ test('everyday real-clock paired CPU and retained heap stay bounded after lifecy
   try {
     await f.focus(f.pendingSchool);
     await expect(f.host).toHaveAttribute('data-everyday-planning-mode', 'cooperative-wall');
-    await page.locator('.world-menu > summary').click();
     const prefs = page.locator('.world-preferences:visible'); await prefs.locator('> summary').click();
     await prefs.getByLabel('Детализация').selectOption('NORMAL');
     const enabled = prefs.getByLabel('Жизнь города');

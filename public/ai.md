@@ -164,6 +164,7 @@ A key can contain any combination of these scopes:
 | Scope | Allows |
 | --- | --- |
 | `country:read` | Read an explicitly requested country and list available countries |
+| `country:write` | Optional owner scope to create countries, update their lifecycle, or confirm deletion |
 | `cities:write` | Update the country profile and State Archive; create, update, rename, or delete cities |
 | `districts:write` | Create, update, rename, activate, complete, and delete districts |
 | `tasks:read` | Read tasks and task details |
@@ -171,10 +172,16 @@ A key can contain any combination of these scopes:
 | `comments:write` | Add task comments |
 
 Request only the permissions an integration needs. A key is bound to its owner.
-Every tool except `country.list` requires an explicit `countryId`. MCP never
+Every tool except `country.list` and `country.create` requires an explicit `countryId`. MCP never
 reads or changes the country selected in the web UI, so concurrent agents cannot
 redirect one another's requests by mutating shared account state. Membership and
 role are resolved for the requested country on every call.
+
+`country.create` creates a country with `name` and `idempotencyKey` under the
+owner's explicit `country:write` permission. `country.set_lifecycle` and
+`city.set_lifecycle` set `ACTIVE`, `ARCHIVED`, `COMPLETED`, or `CLOSED`. A
+completion requires a comment. `country.delete` requires the exact `confirmName`
+and another accessible country.
 
 ## Safe agent workflow
 

@@ -42,7 +42,7 @@ test("пустое состояние, ошибка, ожидание, секр�
   expect(registration.ok()).toBe(true);
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto("/");
-  await page.getByLabel("Меню", { exact: true }).click();
+  await page.locator(".profile-menu > summary").click();
   await page.getByRole("button", { name: "Аккаунт и настройки", exact: true }).click();
   await page.getByRole("button", { name: "MCP-интеграция", exact: true }).click();
   const panel = page.locator(".settings-panel");
@@ -91,7 +91,7 @@ test("корневой шрифт 200%, уменьшенное движение 
   await page.getByLabel("Email").fill("demo@tasktopia.local");
   await page.getByLabel("Пароль", { exact: true }).fill("tasktopia-demo");
   await page.getByRole("button", { name: "Открыть страну", exact: true }).click();
-  await page.getByLabel("Меню", { exact: true }).click();
+  await page.locator(".profile-menu > summary").click();
   await page.getByRole("button", { name: "Аккаунт и настройки", exact: true }).click();
   const panel = page.locator(".settings-panel");
   await expect(panel.getByRole("heading", { name: "Аккаунт и интеграции" })).toBeVisible();

@@ -63,7 +63,7 @@ describe("country collaboration HTTP boundary", () => {
     const personalKey = await app.inject({ method: "POST", url: "/api/tokens", headers: { cookie: ownerCookie }, payload: { name: "Route personal key" } });
     expect(personalKey.statusCode).toBe(200);
     const keyId = personalKey.json().id as string;
-    const deleted = await app.inject({ method: "DELETE", url: `/api/countries/${countryId}`, headers: { cookie: ownerCookie } });
+    const deleted = await app.inject({ method: "DELETE", url: `/api/countries/${countryId}`, headers: { cookie: ownerCookie }, payload: { confirmName: "Shared route country" } });
     expect(deleted.statusCode).toBe(200);
     expect(await db.prepare("SELECT country_id FROM mcp_tokens WHERE id = ?").get(keyId)).toBeDefined();
 

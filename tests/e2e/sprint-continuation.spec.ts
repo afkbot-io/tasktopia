@@ -30,7 +30,7 @@ async function sitePoint(page:Page,feature:WorldFeatureDto){
   return point;
 }
 
-test('MCP continuation keeps one home and task card, follows realtime progress and preserves the site camera',async({page,hasTouch},info)=>{
+test('MCP continuation keeps one home and task card, follows realtime progress and preserves the site camera', { tag: '@mobile' }, async({page,hasTouch},info)=>{
   test.setTimeout(180_000);
   const database=process.env.E2E_DATABASE_URL!;
   expect(['127.0.0.1','localhost']).toContain(new URL(database).hostname);

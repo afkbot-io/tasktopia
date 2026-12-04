@@ -17,26 +17,42 @@ for (const dpr of [1, 2]) test.describe(`подписи городов DPR ${dpr
     const reads: string[] = [];
     page.on('request', request => { if (/\/planet-atlas|\/overview|\/scene|\/viewport|\/chunks\//.test(request.url())) reads.push(request.url()); });
     const svg = planet.locator('svg[role="group"]');
-    await svg.focus();
-    // Keyboard movement is deterministic and shares the actual camera reducer.
-    for (let i = 0; i < 8; i++) await page.keyboard.press('Shift+ArrowRight');
-    // A compact city can remain at the horizontal clamp edge; move it outside
-    // both viewport axes rather than assuming the old scattered footprint.
-    for (let i = 0; i < 8; i++) await page.keyboard.press('Shift+ArrowDown');
+    const directions = [
+      ['ArrowRight', 'ArrowLeft'],
+      ['ArrowLeft', 'ArrowRight'],
+      ['ArrowDown', 'ArrowUp'],
+      ['ArrowUp', 'ArrowDown'],
+    ] as const;
+    const labelIds = () => labels.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-city-id')));
+    let returnKey: string | undefined;
+    // Leave the viewport along one axis so a clamped camera never needs a
+    // guessed inverse diagonal. Stop at the first pose that hides the labels.
+    for (const [away, back] of directions) {
+      for (let step = 0; step < 12 && await labels.count() > 0; step++) {
+        await svg.press(`Shift+${away}`);
+      }
+      if (await labels.count() === 0) {
+        returnKey = back;
+        break;
+      }
+    }
     await expect(labels).toHaveCount(0);
-    for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowUp');
-    for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowLeft');
-    // The camera clamps at the boundary; restore around the original city.
-    for (let i = 0; i < 6 && await labels.count() === 0; i++) await page.keyboard.press('ArrowRight');
-    await expect.poll(() => labels.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-city-id')))).toEqual(original);
+    if (!returnKey) throw new Error('No keyboard movement panned the labels out of view.');
+    for (let step = 0; step < 12; step++) {
+      await svg.press(returnKey);
+      if (JSON.stringify(await labelIds()) === JSON.stringify(original)) break;
+    }
+    await expect.poll(labelIds).toEqual(original);
     expect(reads).toEqual([]);
   });
 });
 
 test('районы различают загрузку, пустой ответ и ошибку с повтором', async ({ page }) => {
   await page.request.post('/api/auth/login', { data: { email: 'demo@tasktopia.local', password: 'tasktopia-demo' } });
+  const { country, initialCity } = await (await page.request.get('/api/bootstrap')).json();
   let fail = true;
-  await page.route('**/api/plan/cities/*/districts', route => fail
+  await page.route(url => url.pathname === `/api/plan/cities/${initialCity.id}/districts`
+    && url.searchParams.get('countryId') === country.id, route => fail
     ? route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: 'Районы временно недоступны' } } })
     : route.fulfill({ json: [] }));
   await page.goto('/');
@@ -63,7 +79,6 @@ test('список на 150 городов загружается страниц
     return route.fulfill({json:{items:cities.slice(cursor,cursor+50),nextCursor:cursor+50<150?String(cursor+50):null}});
   });
   await page.goto('/');
-  await page.locator('.world-menu > summary').click();
   await page.getByRole('button',{name:'Города',exact:true}).click();
   const directory=page.getByRole('complementary',{name:'Города'});
   const rows=directory.locator('.plan-row');

@@ -1,7 +1,7 @@
-import { countryAirportReservations } from "./city-airport-site-store";
+import { countryAirportReservations } from "./city-airport-reservations";
 import { countryPortReservations } from "./port-reservations";
 import { countryRailwayReservations } from "./city-railway-store";
-import { countryTransitStopReservations } from './city-transit-stop-store';
+import { countryTransitStopReservations } from './city-transit-stop-reservations';
 import { createHash } from "node:crypto";
 import type { CityBlockV1 } from "../../shared/block-world";
 import type { SemanticRoadNode } from "../../shared/semantic-road";

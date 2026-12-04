@@ -27,15 +27,7 @@ async function openWorldPreferences(page:Page,hasTouch:boolean,keyboardDesktop=f
     else if(keyboardDesktop){await trigger.focus();await trigger.press("Enter");}
     else await trigger.click();
   };
-  let preferences=page.locator(".map-toolbar-actions > nav > .world-preferences");
-  if(!await preferences.isVisible()){
-    const menu=page.locator(".world-menu");
-    if(await menu.getAttribute("open")===null){
-      const trigger=menu.locator(":scope > summary");
-      await activate(trigger);
-    }
-    preferences=menu.locator(".mobile-menu-tools .world-preferences");
-  }
+  const preferences=page.locator(".workspace-map-actions > .world-preferences");
   await expect(preferences).toBeVisible();
   if(await preferences.getAttribute("open")===null){
     const trigger=preferences.locator(":scope > summary");
@@ -470,7 +462,6 @@ test("permanent transit stops survive event preferences, reduced motion and qual
   await page.emulateMedia({reducedMotion:'no-preference'});
   await expect(host).toHaveAttribute('data-animation-active','true');await unchanged();
   await preferences.locator(':scope > summary').click();
-  if(hasTouch)await page.locator('.world-menu > summary').click();
   await host.locator('canvas').focus();await page.keyboard.press('ArrowRight');await fixed();
   await openMapPlanet(page);await openMapCity(page);await fixed();
   await page.screenshot({path:info.outputPath('permanent-stops.png')});
@@ -623,14 +614,14 @@ test("authoritative resync keeps a ready CITY canvas and reuses identical physic
   });
   const host=await enterCity(page);
   await expect(host).toHaveAttribute("data-mobility-ready","true");
-  await expect(page.getByRole("button",{name:"Настройки аккаунта, в сети",exact:true})).toBeVisible();
+  await expect(page.locator('.workspace-account[data-online=true] .profile-menu > summary')).toBeVisible();
   const canvas=await host.locator("canvas").elementHandle(),walk=await host.getAttribute("data-walk-network-builds"),life=await host.getAttribute("data-everyday-compiles");
   const reads=bootstrapReads;recovering=true;
   await page.evaluate(()=>(window as unknown as {qaDisconnectWorld():void}).qaDisconnectWorld());
   await expect.poll(()=>bootstrapReads).toBeGreaterThan(reads);
   await expect.poll(async()=>Number(await host.getAttribute("data-realtime-batch-count")??0)).toBeGreaterThan(0);
   await expect(host).toHaveAttribute("data-loading","false");
-  await expect(page.getByRole("button",{name:"Настройки аккаунта, в сети",exact:true})).toBeVisible();
+  await expect(page.locator('.workspace-account[data-online=true] .profile-menu > summary')).toBeVisible();
   expect(failedHistory).toBe(3);expect(await canvas!.evaluate(node=>node===document.querySelector(".world-canvas canvas"))).toBe(true);
   expect(await host.getAttribute("data-walk-network-builds")).toBe(walk);
   expect(await host.getAttribute("data-everyday-compiles")).toBe(life);

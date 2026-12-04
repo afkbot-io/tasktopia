@@ -1,4 +1,4 @@
-import { openMapCity, openMapPlanet } from "./map-navigation";
+import { openAccountSettings, openMapCity, openMapPlanet } from "./map-navigation";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { CITY_SCENE_SCHEMA_VERSION, type CitySceneDto } from "../../src/shared/city-scene-contract";
@@ -453,7 +453,7 @@ test("canonical dry roads continue beyond city chunks and render on the country 
     await info.attach("padding-memory-before-teardown", { body: JSON.stringify(memory), contentType: "application/json" });
     const releasedHost = await host(page).elementHandle();
     await canvas!.dispose();
-    await page.getByRole("button", { name: /^Настройки аккаунта/ }).click();
+    await openAccountSettings(page);
     await page.getByRole("button", { name: "Выйти из аккаунта", exact: true }).click();
     await expect(page.getByLabel("Email")).toBeVisible();
     await expect(host(page)).toHaveCount(0);

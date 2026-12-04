@@ -1,4 +1,4 @@
-import { DomainError } from "./app-service";
+import { DomainError } from "./domain-error";
 import type { Db, Row } from "./db";
 import type { TaskStatus } from "../shared/contracts";
 import type { TaskSprintPageDto } from "../shared/task-sprints";

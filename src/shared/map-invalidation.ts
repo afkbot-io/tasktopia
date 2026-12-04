@@ -37,7 +37,7 @@ export function mapInvalidationAffectsCity(event: MapInvalidation, cityId?: stri
 
 export function mapInvalidationImpact(event: MapInvalidation): MapInvalidationImpact {
   if (event.resync || event.groundRoadTopologyChanged === true || event.transportTopologyChanged === true) return 'SCENE';
-  if (['task.comment_added', 'task.assignee_changed', 'country.profile_updated', 'archive.record_updated'].includes(event.type)) return 'NONE';
+  if (['task.comment_added', 'task.assignee_changed', 'country.profile_updated', 'country.lifecycle_updated', 'archive.record_updated'].includes(event.type)) return 'NONE';
   if (event.type === 'task.fields_updated' && event.changedFields !== undefined
     && event.changedFields.every(field => TASK_DETAIL_FIELDS.has(field))) return 'NONE';
   return event.type === 'task.status_changed' && event.groundChanged === false && event.serviceRole !== 'AIRPORT' && event.serviceRole !== 'RAILWAY' && event.serviceRole !== 'PORT'

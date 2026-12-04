@@ -34,7 +34,7 @@ describe("MCP token activity is bounded telemetry with fresh authorization", () 
   it("authenticates fifty parallel reads with one physical activity update and the same identity", async () => {
     expect(await lastUsed()).toBeNull();
     const results = await Promise.all(Array.from({ length: 50 }, authenticate));
-    for (const identity of results) expect(identity).toEqual({ userId, tokenId: key.id, scopes: [...MCP_SCOPES] });
+    for (const identity of results) expect(identity).toEqual({ userId, tokenId: key.id, scopes: MCP_SCOPES.filter(scope => scope !== "country:write") });
     expect(await touches()).toBe(1);
     expect(await lastUsed()).not.toBeNull();
     await Promise.all(Array.from({ length: 10 }, authenticate));
