@@ -81,20 +81,28 @@ export async function readTaskChanges(db: Db, countryId: string, options: { curs
   }
   const rows = await db.prepare(`SELECT id::text AS event_id, type, created_at,
     payload_json->>'taskId' AS task_id, payload_json->>'cityId' AS city_id
-    FROM events WHERE country_id=? AND id>?::bigint
-      AND (type LIKE 'task.%' OR type LIKE 'city.%' OR type LIKE 'district.%' OR type='country.regenerated')
-    ORDER BY id LIMIT ?`).all(countryId, after, options.limit + 1);
+    FROM events WHERE country_id=? AND id>?::bigint ORDER BY id LIMIT ?`)
+    .all(countryId, after, options.limit + 1);
+  // Advance past scanned records even when no task-related events were emitted.
+  // Event writers lock the country row before allocating the ID, so IDs within
+  // one country become visible in order. Leave the lookahead for the next poll.
   const selected = rows.slice(0, options.limit);
-  return {
-    kind: "task.changes-page", version: 1, countryId, hasMore: rows.length > selected.length,
-    nextCursor: changeCursor(countryId, String(selected.at(-1)?.event_id ?? after)),
-    items: selected.map(row => ({
+  const items = selected.flatMap(row => {
+    const type = String(row.type);
+    if (!type.startsWith("task.") && !type.startsWith("city.") && !type.startsWith("district.")
+      && !["country.regenerated", "country.profile_updated", "country.lifecycle_updated"].includes(type)) return [];
+    return [{
       eventId: String(row.event_id),
-      type: String(row.type),
-      action: row.type === "task.deleted" ? "delete" : row.task_id ? "refresh" : "resync",
+      type,
+      action: type === "task.deleted" ? "delete" : row.task_id ? "refresh" : "resync",
       taskId: row.task_id == null ? null : String(row.task_id),
       cityId: row.city_id == null ? null : String(row.city_id),
       createdAt: String(row.created_at),
-    })),
+    }];
+  });
+  return {
+    kind: "task.changes-page", version: 1, countryId, hasMore: rows.length > selected.length,
+    nextCursor: changeCursor(countryId, String(selected.at(-1)?.event_id ?? after)),
+    items,
   };
 }

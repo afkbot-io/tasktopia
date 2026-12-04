@@ -21,7 +21,7 @@ const presets = {
 
 type Preset = keyof typeof presets | "custom";
 type Secret = { id: string; token: string };
-type KeyAction = { kind: "rotate" | "delete"; token: McpTokenDto };
+type KeyAction = { kind: "rotate" | "delete"; token: McpTokenDto; trigger: HTMLButtonElement };
 type CopyTarget = "endpoint" | "guide" | "skill" | "secret";
 type ConfirmProps = { action: KeyAction; pending: boolean; cancel: () => void; submit: () => void };
 
@@ -29,11 +29,19 @@ function ConfirmKeyAction({ action, pending, cancel, submit }: ConfirmProps) {
   const cancelRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { cancelRef.current?.focus(); }, []);
   const rotate = action.kind === "rotate";
-  return <div className="token-confirm" role="group" aria-label="Подтверждение">
+  return <div className="token-confirm" role="group" aria-label="Подтверждение" aria-busy={pending || undefined}
+    onKeyDownCapture={event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!pending) cancel();
+    }}>
     <p>{rotate ? "Старый секрет перестанет работать. Замените его в подключённом клиенте." : "Клиенты с этим ключом потеряют доступ."}</p>
     <div className="token-actions">
       <button ref={cancelRef} type="button" disabled={pending} onClick={cancel}>Отмена</button>
-      <button type="button" disabled={pending} onClick={submit}>{rotate ? "Подтвердить перевыпуск" : "Подтвердить удаление"}</button>
+      <button type="button" className={rotate ? undefined : "token-danger"} disabled={pending} onClick={submit}>
+        {pending ? "Подождите…" : rotate ? "Подтвердить перевыпуск" : "Подтвердить удаление"}
+      </button>
     </div>
   </div>;
 }
@@ -43,9 +51,11 @@ function tokenAccessLabel(token: McpTokenDto) {
     && preset.scopes.every(scope => token.scopes.includes(scope)))?.label ?? "Свои разрешения";
 }
 
-export function McpKeySettings({ bootstrap }: { bootstrap: BootstrapDto }) {
+export function McpKeySettings({ bootstrap, visible }: { bootstrap: BootstrapDto; visible: boolean }) {
   const [tokens, setTokens] = useState<McpTokenDto[] | null>(null);
   const [secret, setSecret] = useState<Secret | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [formError, setFormError] = useState("");
   const [name, setName] = useState("");
   const [countryId, setCountryId] = useState(bootstrap.country.id);
   const [preset, setPreset] = useState<Preset>("read");
@@ -55,13 +65,20 @@ export function McpKeySettings({ bootstrap }: { bootstrap: BootstrapDto }) {
   const [confirm, setConfirm] = useState<KeyAction | null>(null);
   const [copied, setCopied] = useState<CopyTarget | null>(null);
   const [error, setError] = useState("");
+  const [copyError, setCopyError] = useState<CopyTarget | null>(null);
   const [loadError, setLoadError] = useState(false);
   const secretRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  const newKeyRef = useRef<HTMLButtonElement>(null);
   const listSequence = useRef(0);
+  const restoreNewKeyFocus = useRef(false);
 
-  const allowed = mcpScopesForRole(bootstrap.countries.find(country => country.id === countryId)?.role ?? bootstrap.countryRole);
-  const scopes = (preset === "custom" ? customScopes : presets[preset].scopes).filter(scope => allowed.includes(scope));
+  const selectedCountry = bootstrap.countries.find(country => country.id === countryId);
+  const countryUnavailable = Boolean(countryId && !selectedCountry);
+  const allowed = mcpScopesForRole(selectedCountry?.role ?? bootstrap.countryRole);
+  const availablePresets = Object.entries(presets).filter(([, value]) => value.scopes.every(scope => allowed.includes(scope)));
+  const selectedPreset = preset === "custom" || availablePresets.some(([id]) => id === preset) ? preset : "read";
+  const scopes = (selectedPreset === "custom" ? customScopes : presets[selectedPreset].scopes).filter(scope => allowed.includes(scope));
   const active = tokens?.filter(token => !token.expired) ?? [];
   const expired = tokens?.filter(token => token.expired) ?? [];
   const endpoint = `${location.origin}/mcp`;
@@ -80,35 +97,63 @@ export function McpKeySettings({ bootstrap }: { bootstrap: BootstrapDto }) {
   }, []);
 
   useEffect(() => {
+    if (!visible) return;
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-  }, [load]);
-  useEffect(() => { if (secret) secretRef.current?.focus(); }, [secret]);
+  }, [visible, load]);
+  useEffect(() => { if (visible && secret) secretRef.current?.focus(); }, [visible, secret]);
+  useEffect(() => { if (visible && formOpen) nameRef.current?.focus(); }, [visible, formOpen]);
+  useEffect(() => {
+    if (pending !== null || !visible || !restoreNewKeyFocus.current) return;
+    restoreNewKeyFocus.current = false;
+    newKeyRef.current?.focus();
+  }, [pending, visible, formOpen]);
+
+  function closeForm() {
+    setFormOpen(false);
+    setFormError("");
+    setName("");
+    setCountryId(bootstrap.country.id);
+    setPreset("read");
+    setCustomScopes([...MCP_READ_SCOPES]);
+    setExpiresInDays(90);
+  }
+
+  function cancelAction(action: KeyAction) {
+    setConfirm(null);
+    setError("");
+    requestAnimationFrame(() => action.trigger.focus());
+  }
 
   async function copy(value: string, target: CopyTarget) {
+    setCopyError(null);
     try {
       await navigator.clipboard.writeText(value);
       setCopied(target);
     } catch {
-      setError("Не удалось скопировать. Выделите текст вручную");
+      setCopied(null);
+      setCopyError(target);
     }
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending("create");
+    setFormError("");
     setError("");
+    setCopyError(null);
     try {
       setSecret(await api<Secret>("/api/tokens", {
         method: "POST",
         json: { name: name.trim(), scopes, expiresInDays, ...(countryId ? { countryId } : {}) },
       }));
-      setName("");
+      closeForm();
       setCopied(null);
       await load();
     } catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : "Не удалось создать ключ");
+      setFormError(reason instanceof ApiError ? reason.message : "Связь прервалась. Проверьте список ключей перед повторным выпуском.");
+      await load();
     } finally { setPending(null); }
   }
 
@@ -120,16 +165,24 @@ export function McpKeySettings({ bootstrap }: { bootstrap: BootstrapDto }) {
       if (action.kind === "rotate") {
         setSecret(await api<Secret>(`${url}/rotate`, { method: "POST" }));
         setCopied(null);
+        setCopyError(null);
       } else {
         await api(url, { method: "DELETE" });
         setSecret(current => current?.id === action.token.id ? null : current);
-        nameRef.current?.focus();
+        restoreNewKeyFocus.current = true;
       }
       setTokens(current => current?.filter(token => token.id !== action.token.id) ?? current);
       setConfirm(null);
       await load();
     } catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : "Не удалось изменить ключ");
+      const message = action.kind === "rotate"
+        ? "Не удалось подтвердить перевыпуск. Если ключ заменился, перевыпустите его ещё раз, чтобы получить секрет."
+        : "Не удалось подтвердить удаление. Проверьте, остался ли ключ в списке.";
+      setError(reason instanceof ApiError && reason.status < 500 ? reason.message
+        : message);
+      setConfirm(null);
+      restoreNewKeyFocus.current = true;
+      await load();
     } finally { setPending(null); }
   }
 
@@ -139,7 +192,7 @@ export function McpKeySettings({ bootstrap }: { bootstrap: BootstrapDto }) {
       <div>
         <strong>{token.name}</strong>
         <small>{accessLabel} · {token.countryId ? token.countryName ?? "Страна недоступна" : "Все доступные страны"}</small>
-        <code>{token.prefix}…</code>
+        <code translate="no">{token.prefix}…</code>
         <small>{token.expiresAt ? `${isExpired ? "Истёк" : "Действует до"} ${new Date(token.expiresAt).toLocaleDateString("ru-RU")}` : "Без срока"}</small>
         {token.lastUsedAt && <small>Использован {new Date(token.lastUsedAt).toLocaleDateString("ru-RU")}</small>}
         {accessLabel === "Свои разрешения" && <details className="token-scopes">
@@ -147,57 +200,77 @@ export function McpKeySettings({ bootstrap }: { bootstrap: BootstrapDto }) {
           <ul>{token.scopes.map(scope => <li key={scope}>{scopeLabels[scope]}</li>)}</ul>
         </details>}
       </div>
-      {confirm?.token.id === token.id
-        ? <ConfirmKeyAction action={confirm} pending={pending !== null} cancel={() => setConfirm(null)} submit={() => void applyAction(confirm)} />
-        : <div className="token-actions">
-          <button type="button" disabled={pending !== null} onClick={() => setConfirm({ kind: "rotate", token })}>Перевыпустить</button>
-          <button type="button" disabled={pending !== null} onClick={() => setConfirm({ kind: "delete", token })}>Удалить</button>
-        </div>}
+      <div className="token-actions" hidden={confirm?.token.id === token.id}>
+        <button type="button" disabled={pending !== null} onClick={event => setConfirm({ kind: "rotate", token, trigger: event.currentTarget })}>Перевыпустить</button>
+        <button type="button" disabled={pending !== null} onClick={event => setConfirm({ kind: "delete", token, trigger: event.currentTarget })}>Удалить</button>
+      </div>
+      {confirm?.token.id === token.id && <ConfirmKeyAction action={confirm} pending={pending !== null}
+        cancel={() => cancelAction(confirm)} submit={() => void applyAction(confirm)} />}
     </article>;
   }
 
   return <>
-    {error && <div className="form-error settings-error" role="alert">{error}</div>}
     <section className="settings-section" aria-labelledby="mcp-key-title">
-      <div className="settings-section-heading"><h3 id="mcp-key-title">Ключи доступа MCP</h3></div>
-      {secret && <div className="token-secret" ref={secretRef} tabIndex={-1} aria-label="Новый секрет">
+      <div className="settings-section-heading token-heading">
+        <h3 id="mcp-key-title">Ключи доступа MCP</h3>
+        {!formOpen && <button ref={newKeyRef} type="button" className="primary-button" disabled={pending !== null}
+          onClick={() => { setConfirm(null); setFormOpen(true); }}>Новый ключ</button>}
+      </div>
+      {error && <p className="form-error token-feedback" role="alert">{error}</p>}
+      {visible && secret && <div className="token-secret" ref={secretRef} tabIndex={-1} aria-label="Новый секрет">
         <div role="status"><strong>Ключ готов</strong><span>Скопируйте секрет. Он показывается один раз.</span></div>
-        <code>{secret.token}</code>
+        <code translate="no">{secret.token}</code>
+        {copyError === "secret" && <p className="form-error" role="alert">Выделите секрет и скопируйте вручную</p>}
         <div className="token-actions">
           <button type="button" className="primary-button" onClick={() => void copy(secret.token, "secret")}>{copied === "secret" ? "Ключ скопирован" : "Скопировать ключ"}</button>
-          <button type="button" onClick={() => { setSecret(null); nameRef.current?.focus(); }}>Скрыть секрет</button>
+          <button type="button" onClick={() => {
+            setSecret(null);
+            setCopyError(null);
+            newKeyRef.current?.focus();
+          }}>Скрыть секрет</button>
         </div>
       </div>}
-      <form className="token-form" onSubmit={create}>
-        <label>Название ключа<input ref={nameRef} value={name} onChange={event => setName(event.target.value)} placeholder="Например, Коко" minLength={2} maxLength={80} required /></label>
-        <label>Срок действия<select value={expiresInDays} onChange={event => setExpiresInDays(Number(event.target.value))}><option value={30}>30 дней</option><option value={90}>90 дней</option><option value={365}>1 год</option></select></label>
-        <label>Страна<select value={countryId} onChange={event => {
+      {formOpen && <form className="token-form" onSubmit={create} aria-busy={pending === "create" || undefined}>
+        <label>Название ключа<input ref={nameRef} name="keyName" autoComplete="off" value={name}
+          onChange={event => setName(event.target.value)} placeholder="Например, Коко…" minLength={2} maxLength={80} required /></label>
+        <label>Срок действия<span className="token-select"><select name="expiresInDays" value={expiresInDays}
+          onChange={event => setExpiresInDays(Number(event.target.value))}>
+          <option value={30}>30 дней</option><option value={90}>90 дней</option><option value={365}>1 год</option>
+        </select></span></label>
+        <label>Страна<span className="token-select"><select name="countryId" value={countryId} onChange={event => {
           setCountryId(event.target.value);
           setPreset("read");
           setCustomScopes([...MCP_READ_SCOPES]);
         }}>
           {bootstrap.countries.map(country => <option key={country.id} value={country.id}>{country.name}</option>)}
+          {countryUnavailable && <option value={countryId} disabled>Страна недоступна</option>}
           <option value="">Все доступные страны</option>
-        </select></label>
-        <label>Права<select value={preset} onChange={event => {
+        </select></span></label>
+        <label>Права<span className="token-select"><select name="permissions" value={selectedPreset} onChange={event => {
           const next = event.target.value as Preset;
-          if (next === "custom" && preset !== "custom") setCustomScopes([...scopes]);
+          if (next === "custom" && selectedPreset !== "custom") setCustomScopes([...scopes]);
           setPreset(next);
-        }} aria-describedby={preset === "custom" ? undefined : "mcp-key-preset-hint"}>
-          {Object.entries(presets).filter(([, value]) => value.scopes.every(scope => allowed.includes(scope))).map(([id, value]) =>
-            <option key={id} value={id}>{value.label}</option>)}
+        }} aria-describedby={selectedPreset === "custom" ? undefined : "mcp-key-preset-hint"}>
+          {availablePresets.map(([id, value]) => <option key={id} value={id}>{value.label}</option>)}
           <option value="custom">Свои разрешения</option>
-        </select></label>
-        {preset === "custom"
+        </select></span></label>
+        {selectedPreset === "custom"
           ? <fieldset><legend>Разрешения</legend>{allowed.map(scope => <label key={scope}>
-            <input type="checkbox" checked={scopes.includes(scope)} onChange={event => {
+            <input type="checkbox" name="scopes" value={scope} checked={scopes.includes(scope)} onChange={event => {
               const enabled = event.target.checked;
               setCustomScopes(current => enabled ? [...current, scope] : current.filter(value => value !== scope));
             }} />{scopeLabels[scope]}
           </label>)}</fieldset>
-          : <p id="mcp-key-preset-hint" className="token-preset-hint">{presets[preset].hint}</p>}
-        <button className="primary-button token-submit" disabled={pending !== null || scopes.length === 0 || name.trim().length < 2}>{pending === "create" ? "Подождите…" : "Создать ключ"}</button>
-      </form>
+          : <p id="mcp-key-preset-hint" className="token-preset-hint">{presets[selectedPreset].hint}</p>}
+        {formError && <p className="form-error token-form-error" role="alert">{formError}</p>}
+        <div className="token-actions token-submit">
+          <button className="primary-button" disabled={pending !== null || countryUnavailable || scopes.length === 0 || name.trim().length < 2}>{pending === "create" ? "Подождите…" : "Создать ключ"}</button>
+          <button type="button" disabled={pending !== null} onClick={() => {
+            restoreNewKeyFocus.current = true;
+            closeForm();
+          }}>Отмена</button>
+        </div>
+      </form>}
       {loadError && <div className="token-list"><p role="alert">Не удалось загрузить список ключей</p><button type="button" disabled={pending !== null} onClick={() => void load()}>Повторить</button></div>}
       {tokens === null && !loadError && <p className="token-empty" role="status">Загружаем ключи…</p>}
       {active.length > 0 && <div className="token-list" aria-label="Активные ключи">{active.map(token => keyRow(token, false))}</div>}
@@ -212,9 +285,10 @@ export function McpKeySettings({ bootstrap }: { bootstrap: BootstrapDto }) {
         <p>Выберите <strong>Streamable HTTP</strong> и передайте ключ в заголовке Authorization.</p>
       </div></div>
       <div className="endpoint-card">
-        <div><span>URL подключения</span><code>{endpoint}</code></div>
+        <div><span>URL подключения</span><code translate="no">{endpoint}</code></div>
         <button type="button" onClick={() => void copy(endpoint, "endpoint")}>{copied === "endpoint" ? "Скопировано" : "Копировать URL"}</button>
       </div>
+      {copyError && copyError !== "secret" && <p className="form-error token-feedback" role="alert">Не удалось скопировать. Выделите адрес или откройте ссылку.</p>}
       <div className="mcp-guide-actions mcp-key-help">
         <a href={aiGuide} target="_blank" rel="noreferrer">Открыть ai.md</a>
         <button type="button" onClick={() => void copy(aiGuide, "guide")}>{copied === "guide" ? "Ссылка скопирована" : "Копировать ссылку"}</button>

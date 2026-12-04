@@ -164,9 +164,14 @@ test("login, map and MCP token management", async ({ page, context }) => {
   await expect(page.getByRole("button", { name: "Скопировано" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(endpoint);
   await capture(page, "screenshots/release-mcp-settings.png");
+  await page.getByRole("button", { name: "Новый ключ", exact: true }).click();
   await page.getByLabel("Название ключа", { exact: true }).fill("Release QA");
   await page.getByRole("button", { name: "Создать ключ", exact: true }).click();
   await expect(page.getByText("Ключ готов")).toBeVisible();
+  await page.locator(".settings-panel").screenshot({
+    path: test.info().outputPath("mcp-desktop.png"),
+    mask: [page.locator(".token-secret code")],
+  });
   await page.getByRole("button", { name: "Скопировать ключ" }).click();
   await expect(page.getByRole("button", { name: "Ключ скопирован" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^ttp_mcp_/);

@@ -50,7 +50,7 @@ export function TokenPanel({ bootstrap, initialSection, onClose, onAccountChange
       <div className="settings-body">
         {error && <div className="form-error settings-error" role="alert">{error}</div>}
 
-        <div hidden={section !== "mcp"}><McpKeySettings bootstrap={bootstrap} /></div>
+        <div hidden={section !== "mcp"}><McpKeySettings bootstrap={bootstrap} visible={section === "mcp"} /></div>
         {section === "account" && <>
           <section className="settings-section profile-section" aria-labelledby="profile-title">
             <div className="settings-section-heading"><div><h3 id="profile-title">Личные данные</h3><p>{bootstrap.user.email}</p></div></div>

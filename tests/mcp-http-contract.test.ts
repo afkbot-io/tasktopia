@@ -313,13 +313,24 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
     const point = result<{ nextCursor: string }>(await call("task.changes_page", { startAtLatest: true }, reader));
     const writerKey = await createMcpToken(db, countryId, "Contribute", userId, { scopes: ["tasks:create", "comments:write"], restrictToCountry: true });
     const contributor = await connect(writerKey.token);
-    const created = result<TaskDto>(await call("task.create", {
+    const creation = {
       cityId: home.cityId, districtId: home.districtId, title: "Выгрузка контекста", description: "Причина и план",
       estimate: 1, dueAt: "2030-07-12T10:00:00Z", idempotencyKey: "create-context-task",
-    }, contributor));
+    };
+    const created = result<TaskDto>(await call("task.create", creation, contributor));
+    expect(created).toMatchObject({ kind: "task.command-result" });
+    expect(created).not.toHaveProperty("description");
+    expect(created).not.toHaveProperty("workload");
     expect(errorCode(await call("task.rename", { taskId: created.id, title: "Недоступно", idempotencyKey: "cannot-rename" }, contributor))).toBe("FORBIDDEN_SCOPE");
     await service.addTaskComment(countryId, { taskId: created.id, body: "Первое решение", idempotencyKey: "context-comment-1" }, "compact");
-    await service.addTaskComment(countryId, { taskId: created.id, body: "Свежий комментарий", idempotencyKey: "context-comment-2" }, "compact");
+    const commentReceipt = result<Record<string, unknown>>(await call("task.add_comment", {
+      taskId: created.id, body: "Свежий комментарий", idempotencyKey: "context-comment-2", resultMode: "full",
+    }, contributor));
+    expect(commentReceipt).toMatchObject({ kind: "task.command-result", id: created.id });
+    expect(commentReceipt).not.toHaveProperty("description");
+    expect(commentReceipt).not.toHaveProperty("comments");
+    const retry = result(await call("task.create", creation, contributor));
+    expect(retry).toEqual(created);
 
     const listings = { view: "compact", assignment: "unassigned", currentDistrictId: created.districtId, dueBefore: "2030-07-13T00:00:00Z" };
     const index = result<{ kind: string; items: Record<string, unknown>[] }>(await call("task.list_page", listings, reader));
@@ -358,6 +369,17 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
     const resync = result<Changes>(await call("task.changes_page", { cursor: second.nextCursor }, reader));
     expect(resync.items).toMatchObject([{ type: "city.renamed", action: "resync", taskId: null }]);
     await service.renameCity(countryId, { cityId: city.id, name: city.name, idempotencyKey: "restore-context-city-name" });
+    const afterRename = result<Changes>(await call("task.changes_page", { cursor: resync.nextCursor }, reader));
+    result(await call("archive.record_create", { kind: "CONVENTION", title: "Заметка страны", body: "Правило", idempotencyKey: "context-ignored-archive" }));
+    const archivePage = result<Changes>(await call("task.changes_page", { cursor: afterRename.nextCursor, limit: 1 }, reader));
+    expect(archivePage).toMatchObject({ items: [], hasMore: false });
+    expect(archivePage.nextCursor).not.toBe(afterRename.nextCursor);
+    const editorKey = await createMcpToken(db, countryId, "Write tasks", userId, { scopes: ["tasks:write"] });
+    const editor = await connect(editorKey.token);
+    const update = result(await call("task.update_fields", { taskId: home.id, title: home.title, idempotencyKey: "context-write-receipt" }, editor));
+    expect(update).toMatchObject({ kind: "task.command-result", id: home.id });
+    expect(update).not.toHaveProperty("documents");
+    expect(update).not.toHaveProperty("description");
   });
 
   it("checks every required scope across its tool group", async () => {
@@ -595,7 +617,28 @@ it("accepts HTTP generation jobs, polls persisted worker results and replays wit
     const district = await execute<DistrictDto>("district.create", { cityId: city.id, name: "Фоновый район", activate: true, idempotencyKey: "http-job-district" });
     const task = await execute<TaskDto>("task.create", { cityId: city.id, districtId: district.id, title: "Фоновая задача", estimate: 1, idempotencyKey: "http-job-task" });
     expect(result<TaskDto>(await client.callTool({ name: "task.get", arguments: { countryId, taskId: task.id } })).id).toBe(task.id);
-    expect(await db.prepare("SELECT COUNT(*)::integer AS count FROM world_generation_jobs_v1 WHERE country_id=?").get(countryId)).toEqual({ count: 3 });
+    const creatorKey = await createMcpToken(db, countryId, "Create only", owner.user.id, { scopes: ["tasks:create"] });
+    const creator = new Client({ name: "create-only", version: "1.0.0" }, { versionNegotiation: { mode: "auto" } });
+    try {
+      await creator.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${creatorKey.token}` } },
+      }));
+      const request = { name: "task.create", arguments: {
+        countryId, cityId: city.id, districtId: district.id, title: "Создание без чтения", estimate: 1, idempotencyKey: "http-job-create-only",
+      } };
+      const accepted = result<{ job: { id: string } }>(await creator.callTool(request));
+      const poll = { name: "world_generation.get", arguments: { countryId, jobId: accepted.job.id, view: "full" } };
+      expect(result(await creator.callTool(poll))).toMatchObject({ status: "PENDING" });
+      expect(await processNextWorldGenerationJob(db, worker, "http-worker")).toBe(true);
+      const completed = result<{ status: string; result: Record<string, unknown> }>(await creator.callTool(poll));
+      expect(completed).toMatchObject({ status: "COMPLETED", result: { kind: "task.command-result", title: "Создание без чтения" } });
+      expect(completed.result).not.toHaveProperty("description");
+      expect(completed.result).not.toHaveProperty("documents");
+      const retry = result(await creator.callTool(request));
+      expect(retry).toMatchObject(completed.result);
+      expect(retry).not.toHaveProperty("documents");
+    } finally { await creator.close(); }
+    expect(await db.prepare("SELECT COUNT(*)::integer AS count FROM world_generation_jobs_v1 WHERE country_id=?").get(countryId)).toEqual({ count: 4 });
   } finally { await client.close(); await app.close(); await db.close(); }
 }, 30_000);
 

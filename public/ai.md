@@ -269,8 +269,9 @@ Reads one accepted generation operation in the explicitly requested country.
 
 `PENDING` and `RUNNING` are transient. `COMPLETED` includes `result`; final
 `FAILED` includes a safe error object. Polling `task.*` operations requires
-`tasks:read`; country/city/district operations require `country:read`. A write
-scope alone does not grant polling. Accepted and polling responses omit input
+`tasks:read`; country/city/district operations require `country:read`. A key with
+`tasks:create` or `tasks:write` can poll a `task.create` job submitted by the same
+account. Without `tasks:read`, it receives only a compact receipt. Accepted and polling responses omit input
 `payload`. Unexpected `GENERATION_FAILED` messages, including historical jobs,
 are fixed to `Генерация завершилась с ошибкой`; resource failures redact internal
 server errors too.
@@ -622,8 +623,9 @@ after deletion. Existing full clients and stored receipts remain compatible.
 - For a persistent index, get the current `task.changes_page` cursor with
   `startAtLatest: true` before the initial inventory. Then replay changes from
   that cursor. Apply `refresh`, `delete` or `resync` and save `nextCursor`
-  after each page. Continue while `hasMore` is true. Recheck country access
-  before using cached task content.
+  after each page, even when it contains no changes. Continue while `hasMore`
+  is true. A deletion also invalidates cached dependencies pointing to the deleted
+  task. Recheck country access before using cached task content.
 
 #### `task.create`
 
