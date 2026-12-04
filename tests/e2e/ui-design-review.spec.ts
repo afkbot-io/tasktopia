@@ -249,7 +249,7 @@ test("карточка из списка блокирует фон и закры
   await expect(task).toBeFocused();
 });
 
-test("здание открывает свою карточку на карте телефона и компьютера", { tag: "@compat" }, async ({ page }, info) => {
+test("здание открывает свою карточку на карте телефона и компьютера", { tag: "@compat" }, async ({ page, isMobile }, info) => {
   await page.request.post("/api/auth/login", { data: { email: "demo@tasktopia.local", password: "tasktopia-demo" } });
   const [result] = await (await page.request.get("/api/tasks/search?q=1&limit=1")).json();
   const task = await (await page.request.get(`/api/tasks/${result.id}`)).json() as TaskDto;
@@ -257,46 +257,48 @@ test("здание открывает свою карточку на карте 
     x: (Math.min(...task.footprint.map(c => c.x)) + Math.max(...task.footprint.map(c => c.x)) + 1) / 2,
     y: (Math.min(...task.footprint.map(c => c.y)) + Math.max(...task.footprint.map(c => c.y)) + 1) / 2,
   };
+  const width = isMobile ? 320 : 1440;
   const openings: number[] = [];
   const openingMeasurements: { width: number; domReadyMs: number; runnerObservationMs: number }[] = [];
   try {
-    for (const width of [320, 1440]) {
-      await page.setViewportSize({ width, height: 844 });
-      await page.goto("/task/1");
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/task/1");
+    await expect(page.locator("#task-title")).toHaveText(task.title);
+    await page.getByRole("button", { name: "Закрыть", exact: true }).click();
+    const world = page.locator(".world-canvas");
+    await expect(world).toHaveAttribute("data-city-scene-commit", "atomic");
+    await expect(page.locator(".map-level-transition")).toHaveCount(0);
+    const box = (await page.getByLabel("Интерактивная карта города", { exact: true }).boundingBox())!;
+    const scale = Number(await world.getAttribute("data-render-scale"));
+    const cameraX = Number(await world.getAttribute("data-camera-world-x")), cameraY = Number(await world.getAttribute("data-camera-world-y"));
+    await expect(page.locator("#task-title")).toHaveCount(0);
+    await captureBuildingOpening(page, task.title);
+    const start = Date.now();
+    try {
+      const x = box.x + box.width / 2 + (target.x - cameraX) * 8 * scale;
+      const y = box.y + box.height / 2 + (target.y - cameraY) * 8 * scale;
+      if (isMobile) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
       await expect(page.locator("#task-title")).toHaveText(task.title);
-      await page.getByRole("button", { name: "Закрыть", exact: true }).click();
-      const world = page.locator(".world-canvas");
-      await expect(world).toHaveAttribute("data-city-scene-commit", "atomic");
-      await expect(page.locator(".map-level-transition")).toHaveCount(0);
-      const box = (await page.getByLabel("Интерактивная карта города", { exact: true }).boundingBox())!;
-      const scale = Number(await world.getAttribute("data-render-scale"));
-      const cameraX = Number(await world.getAttribute("data-camera-world-x")), cameraY = Number(await world.getAttribute("data-camera-world-y"));
-      await expect(page.locator("#task-title")).toHaveCount(0);
-      await captureBuildingOpening(page, task.title);
-      const start = Date.now();
-      try {
-        await page.mouse.click(box.x + box.width / 2 + (target.x - cameraX) * 8 * scale, box.y + box.height / 2 + (target.y - cameraY) * 8 * scale);
-        await expect(page.locator("#task-title")).toHaveText(task.title);
-        const runnerObservationMs = Date.now() - start;
-        await page.waitForFunction(() => { const capture = (window as BuildingOpeningWindow).__buildingOpening;
-          return capture && (capture.readyAt !== null || capture.error !== null); });
-        const capture = await page.evaluate(() => { const state = (window as BuildingOpeningWindow).__buildingOpening!;
-          return { startedAt: state.startedAt, readyAt: state.readyAt, error: state.error }; });
-        if (capture.error || capture.startedAt === null || capture.readyAt === null) throw new Error(capture.error ?? "Incomplete building opening measurement");
-        const domReadyMs = capture.readyAt - capture.startedAt;
-        openings.push(domReadyMs);
-        openingMeasurements.push({ width, domReadyMs, runnerObservationMs });
-      } finally {
-        await page.evaluate(() => { const scope = window as BuildingOpeningWindow;
-          scope.__buildingOpening?.cleanup(); delete scope.__buildingOpening; });
-      }
-      expect(openings.at(-1)).toBeLessThan(1_500);
-      await page.keyboard.press("Escape");
-      await expect(page.locator(".task-modal")).toHaveCount(0);
-      expect(await world.evaluate(el => Boolean(el.closest("[inert]")))).toBe(false);
+      const runnerObservationMs = Date.now() - start;
+      await page.waitForFunction(() => { const capture = (window as BuildingOpeningWindow).__buildingOpening;
+        return capture && (capture.readyAt !== null || capture.error !== null); });
+      const capture = await page.evaluate(() => { const state = (window as BuildingOpeningWindow).__buildingOpening!;
+        return { startedAt: state.startedAt, readyAt: state.readyAt, error: state.error }; });
+      if (capture.error || capture.startedAt === null || capture.readyAt === null) throw new Error(capture.error ?? "Incomplete building opening measurement");
+      const domReadyMs = capture.readyAt - capture.startedAt;
+      openings.push(domReadyMs);
+      openingMeasurements.push({ width, domReadyMs, runnerObservationMs });
+    } finally {
+      await page.evaluate(() => { const scope = window as BuildingOpeningWindow;
+        scope.__buildingOpening?.cleanup(); delete scope.__buildingOpening; });
     }
+    expect(openings.at(-1)).toBeLessThan(1_500);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".task-modal")).toHaveCount(0);
+    expect(await world.evaluate(el => Boolean(el.closest("[inert]")))).toBe(false);
   } finally {
-    const evidence = JSON.stringify({ widths: [320, 1440], openings, openingMeasurements,
+    const evidence = JSON.stringify({ widths: [width], openings, openingMeasurements,
       measurementContract: "Trusted canvas pointerdown to fresh exact visible heading; monotonic DOM-ready proxy, not compositor paint. Runner/protocol upper bound is reported separately." }, null, 2);
     await writeFile(info.outputPath("building-task-opening.json"), evidence);
     await info.attach("building-task-opening", { body: evidence, contentType: "application/json" });

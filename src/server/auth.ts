@@ -143,7 +143,7 @@ export async function deleteOwnedCountry(db: Db, userId: string, countryId: stri
       JOIN countries country ON country.id=member.country_id
       WHERE member.user_id=token.user_id AND member.country_id<>?
       ORDER BY (country.status='ACTIVE') DESC, member.created_at, member.country_id LIMIT 1
-    ) WHERE token.country_id=? AND EXISTS(
+    ) WHERE token.country_id=? AND NOT token.restricted_to_country AND EXISTS(
       SELECT 1 FROM country_members member WHERE member.user_id=token.user_id AND member.country_id<>?
     )`).run(countryId,countryId,countryId);
     await db.prepare("UPDATE users SET active_country_id=? WHERE id=? AND active_country_id=?").run(fallback.id,userId,countryId);

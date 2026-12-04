@@ -33,7 +33,7 @@ const expectedTools = [
   "archive.get", "archive.record_list", "archive.record_get", "archive.record_create", "archive.record_update", "archive.record_delete",
   "city.list", "city.get", "city.create", "city.update", "city.rename", "city.delete", "city.set_lifecycle",
   "district.list", "district.create", "district.update", "district.rename", "district.activate", "district.complete", "district.delete",
-  "task.list", "task.list_page", "task.collection_list", "task.document_get", "task.get", "task.create", "task.transfer", "task.continue", "task.sprint_list", "task.update_fields", "task.defect_create", "task.defect_update", "task.rename", "task.delete", "task.set_status", "task.report_progress", "task.add_comment", "task.assign",
+  "task.list", "task.list_page", "task.changes_page", "task.export_markdown", "task.collection_list", "task.document_get", "task.get", "task.create", "task.transfer", "task.continue", "task.sprint_list", "task.update_fields", "task.defect_create", "task.defect_update", "task.rename", "task.delete", "task.set_status", "task.report_progress", "task.add_comment", "task.assign",
   "task.activity", "task.dependency_add", "task.dependency_remove",
   "task.document_list", "task.document_upsert", "task.document_delete", "task.checklist_replace", "task.checklist_item_update",
   "task.link_add", "task.link_remove", "task.attachment_add", "task.attachment_list",
@@ -172,6 +172,14 @@ try {
   if (countryResult.isError) {
     throw new Error(`Read-only country.get failed: ${JSON.stringify(countryResult.content)}`);
   }
+  const exported = await readOnlyClient.callTool({ name: "task.export_markdown", arguments: { countryId, taskNumber: 1, include: [] } });
+  const markdown = (exported.structuredContent as { result?: { fileName: string; markdown: string } } | undefined)?.result;
+  if (exported.isError || markdown?.fileName !== "task-1.md" || !markdown.markdown.startsWith("# #1 ")) {
+    throw new Error("Read-only MCP token could not export seeded task #1 as Markdown");
+  }
+  const changes = await readOnlyClient.callTool({ name: "task.changes_page", arguments: { countryId, startAtLatest: true } });
+  const point = (changes.structuredContent as { result?: { items: unknown[]; nextCursor: string } } | undefined)?.result;
+  if (changes.isError || point?.items.length !== 0 || !point.nextCursor) throw new Error("MCP change cursor was not initialized");
   const forbiddenMutation = await readOnlyClient.callTool({
     name: "city.create",
     arguments: {
