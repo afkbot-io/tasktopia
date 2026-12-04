@@ -15,11 +15,17 @@ export type SurfaceKind = "SIDEWALK" | "PATH" | "DRIVEWAY" | "SHOULDER" | "CROSS
 export type WorldFeatureKind = "CITY_SIGN" | "BUS_STOP" | "SERVICE_STATION" | "ROADSIDE_DECOR" | "PARK" | "GROVE" | "RUIN" | "LANDMARK" | "COUNTRY_ARCHIVE" | "AIRPORT" | "TASK_CONTINUATION";
 export type CardinalOrientation = "N" | "E" | "S" | "W";
 export type CountryRole = "OWNER" | "MEMBER" | "VIEWER";
-export type McpScope = "country:read" | "country:write" | "cities:write" | "districts:write" | "tasks:read" | "tasks:write" | "comments:write";
-export const MCP_SCOPES: readonly McpScope[] = [
-  "country:read", "country:write", "cities:write", "districts:write", "tasks:read", "tasks:write", "comments:write",
-];
+export const MCP_SCOPES = [
+  "country:read", "country:write", "cities:write", "districts:write", "tasks:read", "tasks:create", "tasks:write", "comments:write",
+] as const;
+export type McpScope = (typeof MCP_SCOPES)[number];
 export const MCP_READ_SCOPES: readonly McpScope[] = ["country:read", "tasks:read"];
+
+export function mcpScopesForRole(role: CountryRole): readonly McpScope[] {
+  if (role === "OWNER") return MCP_SCOPES;
+  if (role === "VIEWER") return MCP_READ_SCOPES;
+  return MCP_SCOPES.filter(scope => scope !== "country:write");
+}
 
 export type Cell = { x: number; y: number };
 export type Rect = { minX: number; minY: number; maxX: number; maxY: number };
@@ -461,8 +467,11 @@ export type McpTokenDto = {
   id: string;
   name: string;
   prefix: string;
+  countryId: string | null;
+  countryName: string | null;
   scopes: McpScope[];
   expiresAt: string | null;
+  expired: boolean;
   createdAt: string;
   revokedAt: string | null;
   lastUsedAt: string | null;

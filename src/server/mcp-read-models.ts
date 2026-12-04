@@ -30,13 +30,14 @@ function page<Kind extends string, Item>(kind: Kind, rows: Row[], options: Retur
       createdAt: String(last.cursor_key), id: String(last.id) } satisfies Cursor)).toString("base64url") : null };
 }
 
-export async function readMcpCountries(db: Db, userId: string, options: McpMetadataOptions) {
-  const p = pagination(options, JSON.stringify({ kind: "countries", userId }));
+export async function readMcpCountries(db: Db, userId: string, options: McpMetadataOptions, countryId?: string) {
+  const p = pagination(options, JSON.stringify({ kind: "countries", userId, countryId }));
   const rows = await db.prepare(`SELECT country.id,country.name,country.world_version,country.created_at,country.created_at::text AS cursor_key,
     country.status,country.lifecycle_comment,country.lifecycle_changed_at,member.role,(SELECT COUNT(*) FROM country_members all_members WHERE all_members.country_id=country.id) AS member_count
     FROM countries country JOIN country_members member ON member.country_id=country.id AND member.user_id=?
-    WHERE (?::text::timestamptz IS NULL OR (country.created_at,country.id)>(?::text::timestamptz,?::text))
-    ORDER BY country.created_at,country.id LIMIT ?`).all<Row>(userId,p.afterTime,p.afterTime,p.afterId,p.limit+1);
+    WHERE (?::text IS NULL OR country.id=?)
+      AND (?::text::timestamptz IS NULL OR (country.created_at,country.id)>(?::text::timestamptz,?::text))
+    ORDER BY country.created_at,country.id LIMIT ?`).all<Row>(userId,countryId??null,countryId??null,p.afterTime,p.afterTime,p.afterId,p.limit+1);
   return page("country.list-page",rows,p,row => ({ id: String(row.id),name: String(row.name),worldVersion: Number(row.world_version),
     createdAt: String(row.created_at),...projectLifecycleDto(row),role: String(row.role) as CountryRole,memberCount: Number(row.member_count) } satisfies McpCountryMetadata));
 }

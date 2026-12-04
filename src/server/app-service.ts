@@ -104,7 +104,7 @@ import type { Db } from "./db";
 import type { WorldGenerationOperation } from "./world-generation-jobs";
 import { isTransactionActive,now,onTransactionCommit,onTransactionRollback,transaction } from "./db";
 import type { SharedWorldCache } from "./optional-redis-cache";
-import { readTaskCardRow,readTaskCoreRow,readTaskDetailRow,taskDetailRows } from "./task-detail-read";
+import { readTaskCardRow,readTaskCoreRow,readTaskDetailRow,taskCommandResult,taskDetailRows } from "./task-detail-read";
 import { readTaskListPageRows, type TaskListFilters } from "./task-list-read";
 import { readTaskSprints } from "./task-sprints";
 import { collectionCursor, readTaskCollectionRows, type CollectionOrder } from "./task-collection-read";
@@ -708,7 +708,7 @@ export class AppService {
       && (!("entityKind" in result) || result.entityKind !== kind || !("entityId" in result) || result.entityId !== id)) {
       throw new DomainError("CONFLICT", "Сохранённая ссылка результата не соответствует операции");
     }
-    if (kind === "task" && resultMode === "compact") return this.taskCommandResult(countryId, await this.getTaskCore(countryId, id));
+    if (kind === "task" && resultMode === "compact") return taskCommandResult(countryId, await this.getTaskCore(countryId, id));
     if (kind === "task") return await this.getTask(countryId, id) as T;
     if (kind === "city") {
       const row = await this.db.prepare("SELECT * FROM cities_v3 WHERE id=? AND country_id=?").get<Row>(id, countryId);
@@ -1743,13 +1743,6 @@ export class AppService {
     return this.projectTaskCore(row);
   }
 
-  private taskCommandResult(countryId: string, task: TaskCoreDto): TaskCommandResultDto {
-    return { kind: "task.command-result", version: 1, countryId, id: task.id, taskNumber: task.taskNumber,
-      cityId: task.cityId, districtId: task.districtId, ...(task.currentDistrictId?{currentDistrictId:task.currentDistrictId}:{}), title: task.title, workItemType: task.workItemType,
-      estimate: task.estimate, priority: task.priority, status: task.status, progress: task.progress,
-      stage: task.stage, updatedAt: task.updatedAt };
-  }
-
   async getTaskCard(countryId: string, taskId: string): Promise<TaskCardDto> {
     const row = await readTaskCardRow(this.db, countryId, taskId);
     if (!row) throw new DomainError("NOT_FOUND", "Задача не найдена");
@@ -2590,7 +2583,7 @@ export class AppService {
         {changedFields:["currentDistrictId"],fromDistrictId:current,toDistrictId:target.id,phaseId,comment:input.comment?.trim()??null,
           changes:[{field:"currentDistrictId",before:String(source.name),after:String(target.name)}]},timestamp);
       const updated=resultMode==='compact'?await this.getTaskCore(countryId,task.id):await this.getTask(countryId,task.id);
-      const data=(resultMode==='compact'?this.taskCommandResult(countryId,updated):updated) as TaskMutationResult<Mode>;
+      const data=(resultMode==='compact'?taskCommandResult(countryId,updated):updated) as TaskMutationResult<Mode>;
       return {data,eventType:"task.continued",eventPayload:{taskId:task.id,cityId:task.cityId,fromDistrictId:current,toDistrictId:target.id,
         currentDistrictId:target.id,phaseId,affectedBounds:layout.bounds}};
     },resultMode);
@@ -2634,7 +2627,7 @@ export class AppService {
       await this.recordTaskEvent(task.id,"FIELDS_UPDATED",input.actor ?? "MCP",input.actorUserId,
         {changedFields:["districtId"],fromDistrictId:task.districtId,toDistrictId:target.id,oldOrigin:task.origin,newOrigin:(await this.getTaskCore(countryId,task.id)).origin,comment:input.comment?.trim() || null},timestamp);
       const updated = resultMode === "compact" ? await this.getTaskCore(countryId, task.id) : await this.getTask(countryId,task.id);
-      const data = (resultMode === "compact" ? this.taskCommandResult(countryId, updated) : updated) as TaskMutationResult<Mode>;
+      const data = (resultMode === "compact" ? taskCommandResult(countryId, updated) : updated) as TaskMutationResult<Mode>;
       return {data,eventType:"task.transferred",eventPayload:{taskId:task.id,cityId:task.cityId,
         fromDistrictId:task.districtId,toDistrictId:target.id,serviceRole:updated.serviceRole,
         oldBounds:boundsOf(task.footprint),newBounds:boundsOf(updated.footprint),
@@ -2697,7 +2690,7 @@ export class AppService {
                                                       }, updatedAt);
                       if (task.stage !== TASK_STAGE[input.status]) await this.synchronizeBlocks(countryId, task.cityId);
                       const updated = resultMode === "compact" ? await this.getTaskCore(countryId, input.taskId) : await this.getTask(countryId, input.taskId);
-                      const data = (resultMode === "compact" ? this.taskCommandResult(countryId, updated) : updated) as TaskMutationResult<Mode>;
+                      const data = (resultMode === "compact" ? taskCommandResult(countryId, updated) : updated) as TaskMutationResult<Mode>;
                       let affectedBounds=expandRect(boundsOf([...updated.footprint,...updated.accessPath]),1);
                       if(updated.currentDistrictId){
                         const bounds=await this.db.prepare(`SELECT MIN((block_snapshot_json->>'origin_x')::int)-2 AS min_x,
@@ -2740,7 +2733,7 @@ export class AppService {
       await this.db.prepare("INSERT INTO task_comments_v3 (id, task_id, body, actor, created_at) VALUES (?, ?, ?, ?, ?)")
         .run(randomUUID(), input.taskId, body, input.actor ?? "MCP client", now());
       await this.recordTaskEvent(input.taskId, "COMMENT_ADDED", input.actor ?? "MCP", input.actorUserId, { body });
-      const data = (resultMode === "compact" ? this.taskCommandResult(countryId, task) : await this.getTask(countryId, input.taskId)) as TaskMutationResult<Mode>;
+      const data = (resultMode === "compact" ? taskCommandResult(countryId, task) : await this.getTask(countryId, input.taskId)) as TaskMutationResult<Mode>;
       return { data, eventType: "task.comment_added", eventPayload: { taskId: input.taskId, cityId: task.cityId, affectedBounds: boundsOf(task.footprint) } };
     }, resultMode);
   }

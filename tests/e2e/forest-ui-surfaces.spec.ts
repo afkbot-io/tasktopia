@@ -43,7 +43,9 @@ for (const width of [320, 390, 768, 1440]) test(`все основные пан�
   await page.getByRole("button", { name: "MCP-интеграция", exact: true }).click();
   await audit(page, ".settings-panel");
   await page.screenshot({ path: info.outputPath("mcp.png") });
-  await page.locator(".mcp-example summary").click();
+  await page.getByRole("button", { name: "Новый ключ", exact: true }).click();
+  await page.getByRole("combobox", { name: "Права", exact: true }).selectOption("custom");
+  await expect(page.getByRole("group", { name: "Разрешения" })).toBeVisible();
   await audit(page, ".settings-panel");
   await page.keyboard.press("Escape");
 

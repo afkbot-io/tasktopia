@@ -117,8 +117,10 @@ test('explicit logout stops scoped recovery while the real server reply is held'
     await expect(page.locator('.app-shell')).toBeVisible();
     await expect.poll(() => initialReplay).toBe(true);
     await openAccountSettings(page);
-    await page.getByRole('button', { name: 'Профиль', exact: true }).click();
+    expect(tokenReads).toBe(0);
+    await page.getByRole('button', { name: 'MCP-интеграция', exact: true }).click();
     await expect.poll(() => tokenOutcome).toBe('held'); expect(tokenStatus).toBe(200); expect(tokenReads).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Профиль', exact: true }).click();
     logoutIntent = true;
     await page.getByRole('button', { name: 'Выйти из аккаунта', exact: true }).click();
     await expect.poll(() => logoutHeld).toBe(true); expect(logoutStatus).toBe(200);

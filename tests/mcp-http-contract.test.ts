@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Writable } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AppService } from "../src/server/app-service";
-import { createCountry, createMcpToken, inviteCountryMember, registerUser, setActiveCountry } from "../src/server/auth";
+import { authenticateMcpToken, createCountry, createMcpToken, inviteCountryMember, registerUser, rotateMcpToken, setActiveCountry } from "../src/server/auth";
 import { config } from "../src/server/config";
 import { createTestDb, type Db } from "../src/server/db";
 import { registerMcpHttp } from "../src/server/mcp-http";
@@ -19,7 +19,7 @@ const expectedNames = [
   "country.get", "country.list", "country.create", "country.set_lifecycle", "country.delete", "country.update_profile", "world_generation.get",
   "city.list", "city.get", "city.create", "city.update", "city.rename", "city.delete", "city.set_lifecycle",
   "district.list", "district.create", "district.update", "district.rename", "district.activate", "district.complete", "district.delete",
-  "task.list", "task.list_page", "task.collection_list", "task.document_get", "task.get", "task.create", "task.transfer", "task.continue", "task.sprint_list", "task.update_fields", "task.defect_create", "task.defect_update", "task.rename", "task.delete",
+  "task.list", "task.list_page", "task.changes_page", "task.export_markdown", "task.collection_list", "task.document_get", "task.get", "task.create", "task.transfer", "task.continue", "task.sprint_list", "task.update_fields", "task.defect_create", "task.defect_update", "task.rename", "task.delete",
   "task.set_status", "task.report_progress", "task.add_comment", "task.assign", "task.activity", "task.dependency_add", "task.dependency_remove",
   "task.document_list", "task.document_upsert", "task.document_delete", "task.checklist_replace", "task.checklist_item_update",
   "task.link_add", "task.link_remove", "task.attachment_add", "task.attachment_list",
@@ -40,7 +40,7 @@ const errorCode = (value: Awaited<ReturnType<Client["callTool"]>>) => {
 describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000 }, () => {
   let db: Db, app: FastifyInstance, service: AppService, base: string, uploads: string;
   let countryId: string, userId: string, foreignCountryId: string, viewerId: string;
-  let ownerToken: string, readToken: string, viewerToken: string, taskOnlyToken: string, foreignToken: string;
+  let ownerTokenId: string, ownerToken: string, readToken: string, viewerToken: string, taskOnlyToken: string, foreignToken: string;
   let home: TaskDto, foreign: TaskDto, jobId: string, tools: Tool[], client: Client;
   const clients: Client[] = [];
   const connect = async (token = ownerToken, modern = true) => {
@@ -90,7 +90,9 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
     };
     home = await seed(countryId); foreign = await seed(foreignCountryId);
     jobId = (await enqueueWorldGenerationJob(db, countryId, "city.create", "contract-job", { name: "Ожидающий город", idempotencyKey: "contract-job" })).id;
-    ownerToken = (await createMcpToken(db, countryId, "Owner", userId, { scopes: [...MCP_SCOPES] })).token;
+    const ownerKey = await createMcpToken(db, countryId, "Owner", userId, { scopes: [...MCP_SCOPES] });
+    ownerToken = ownerKey.token;
+    ownerTokenId = ownerKey.id;
     foreignToken = (await createMcpToken(db, foreignCountryId, "Foreign owner", outsider.user.id)).token;
     readToken = (await createMcpToken(db, reader.user.countryId, "Read", reader.user.id, { scopes: ["country:read"] })).token;
     taskOnlyToken = (await createMcpToken(db, taskReader.user.countryId, "Tasks", taskReader.user.id, { scopes: ["tasks:read"] })).token;
@@ -229,6 +231,7 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
     const taskId = task.id;
     await checked("task.list", { districtId: district.id }); await checked("task.get", { taskId });
     await checked("task.list_page", { districtId: district.id }); await checked("task.collection_list", { taskId, collection: "comments" });
+    await checked("task.changes_page", { startAtLatest: true }); await checked("task.export_markdown", { taskId });
     await checked("task.rename", { taskId, title: "Обновлённая задача", idempotencyKey: "all-rename" });
     await checked("task.update_fields", { taskId, description: "Новый текст", workItemType: "BUG", dueAt: null, idempotencyKey: "all-fields" });
     const fieldEvent = (await service.listEvents(countryId)).findLast(event => event.type === 'task.fields_updated' && event.payload.taskId === taskId)!;
@@ -297,7 +300,89 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
     await setActiveCountry(db, userId, countryId);
   });
 
-  it("checks each of the seven scopes independently across its complete tool group", async () => {
+  it("indexes a single country, exports Markdown and resumes from comment and delete events", async () => {
+    const siblingId = await createCountry(db, userId, "Вторая страна", undefined, { select: false, idempotencyKey: "create-context-sibling" });
+    const key = await createMcpToken(db, countryId, "Read context", userId, {
+      restrictToCountry: true, scopes: ["country:read", "tasks:read"],
+    });
+    const reader = await connect(key.token);
+    const compact = result<{ items: { id: string }[] }>(await reader.callTool({ name: "country.list", arguments: { view: "compact" } }));
+    expect(compact.items.map(row => row.id)).toEqual([countryId]);
+    expect(errorCode(await call("task.list_page", { countryId: siblingId }, reader))).toBe("COUNTRY_ACCESS_DENIED");
+
+    const point = result<{ nextCursor: string }>(await call("task.changes_page", { startAtLatest: true }, reader));
+    const writerKey = await createMcpToken(db, countryId, "Contribute", userId, { scopes: ["tasks:create", "comments:write"], restrictToCountry: true });
+    const contributor = await connect(writerKey.token);
+    const creation = {
+      cityId: home.cityId, districtId: home.districtId, title: "Выгрузка контекста", description: "Причина и план",
+      estimate: 1, dueAt: "2030-07-12T10:00:00Z", idempotencyKey: "create-context-task",
+    };
+    const created = result<TaskDto>(await call("task.create", creation, contributor));
+    expect(created).toMatchObject({ kind: "task.command-result" });
+    expect(created).not.toHaveProperty("description");
+    expect(created).not.toHaveProperty("workload");
+    expect(errorCode(await call("task.rename", { taskId: created.id, title: "Недоступно", idempotencyKey: "cannot-rename" }, contributor))).toBe("FORBIDDEN_SCOPE");
+    await service.addTaskComment(countryId, { taskId: created.id, body: "Первое решение", idempotencyKey: "context-comment-1" }, "compact");
+    const commentReceipt = result<Record<string, unknown>>(await call("task.add_comment", {
+      taskId: created.id, body: "Свежий комментарий", idempotencyKey: "context-comment-2", resultMode: "full",
+    }, contributor));
+    expect(commentReceipt).toMatchObject({ kind: "task.command-result", id: created.id });
+    expect(commentReceipt).not.toHaveProperty("description");
+    expect(commentReceipt).not.toHaveProperty("comments");
+    const retry = result(await call("task.create", creation, contributor));
+    expect(retry).toEqual(created);
+
+    const listings = { view: "compact", assignment: "unassigned", currentDistrictId: created.districtId, dueBefore: "2030-07-13T00:00:00Z" };
+    const index = result<{ kind: string; items: Record<string, unknown>[] }>(await call("task.list_page", listings, reader));
+    expect(index.kind).toBe("task.index-page");
+    expect(index.items).toMatchObject([{ id: created.id, assigneeUserId: null, currentDistrictId: created.districtId, dueAt: expect.any(String) }]);
+    expect(index.items[0]).not.toHaveProperty("origin");
+    expect(result<{ items: unknown[] }>(await call("task.list_page", { ...listings, dueBefore: "2030-07-12T00:00:00Z" }, reader)).items).toEqual([]);
+
+    const report = result<{ fileName: string; url: string; markdown: string; sections: { nextCursor: string }[] }>(
+      await call("task.export_markdown", { taskNumber: created.taskNumber, include: ["comments"], sectionLimit: 1 }, reader));
+    expect(report.fileName).toBe(`task-${created.taskNumber}.md`);
+    expect(report.markdown).toContain(report.url);
+    expect(report.markdown).toContain("Причина и план");
+    const notes = result<{ items: { body: string }[] }>(await call("task.collection_list", {
+      taskId: created.id, collection: "comments", cursor: report.sections[0]!.nextCursor,
+    }, reader));
+    expect(notes.items).toHaveLength(1);
+    expect(["Первое решение", "Свежий комментарий"]).toContain(notes.items[0]!.body);
+    expect(report.markdown).not.toContain(notes.items[0]!.body);
+
+    await service.deleteTask(countryId, { taskId: created.id, confirmTitle: created.title, idempotencyKey: "delete-context-task" });
+    type Changes = { items: { taskId: string; type: string; action: string }[]; hasMore: boolean; nextCursor: string };
+    const first = result<Changes>(await call("task.changes_page", { cursor: point.nextCursor, limit: 2 }, reader));
+    expect(first.hasMore).toBe(true);
+    const second = result<Changes>(await call("task.changes_page", { cursor: first.nextCursor }, reader));
+    expect(second.hasMore).toBe(false);
+    expect([...first.items, ...second.items].map(({ type, action, taskId }) => [type, action, taskId])).toEqual([
+      ["task.created", "refresh", created.id], ["task.comment_added", "refresh", created.id],
+      ["task.comment_added", "refresh", created.id], ["task.deleted", "delete", created.id],
+    ]);
+    expect(result<Changes>(await call("task.changes_page", { cursor: second.nextCursor }, reader))).toMatchObject({ items: [], nextCursor: second.nextCursor });
+    expect(errorCode(await call("task.changes_page", { cursor: second.nextCursor, countryId: siblingId }))).toBe("INVALID_INPUT");
+    expect(errorCode(await call("task.export_markdown", { taskId: created.id }, reader))).toBe("NOT_FOUND");
+    const city = (await service.listCities(countryId)).find(item => item.id === home.cityId)!;
+    await service.renameCity(countryId, { cityId: city.id, name: "Город для индекса", idempotencyKey: "rename-context-city" });
+    const resync = result<Changes>(await call("task.changes_page", { cursor: second.nextCursor }, reader));
+    expect(resync.items).toMatchObject([{ type: "city.renamed", action: "resync", taskId: null }]);
+    await service.renameCity(countryId, { cityId: city.id, name: city.name, idempotencyKey: "restore-context-city-name" });
+    const afterRename = result<Changes>(await call("task.changes_page", { cursor: resync.nextCursor }, reader));
+    result(await call("archive.record_create", { kind: "CONVENTION", title: "Заметка страны", body: "Правило", idempotencyKey: "context-ignored-archive" }));
+    const archivePage = result<Changes>(await call("task.changes_page", { cursor: afterRename.nextCursor, limit: 1 }, reader));
+    expect(archivePage).toMatchObject({ items: [], hasMore: false });
+    expect(archivePage.nextCursor).not.toBe(afterRename.nextCursor);
+    const editorKey = await createMcpToken(db, countryId, "Write tasks", userId, { scopes: ["tasks:write"] });
+    const editor = await connect(editorKey.token);
+    const update = result(await call("task.update_fields", { taskId: home.id, title: home.title, idempotencyKey: "context-write-receipt" }, editor));
+    expect(update).toMatchObject({ kind: "task.command-result", id: home.id });
+    expect(update).not.toHaveProperty("documents");
+    expect(update).not.toHaveProperty("description");
+  });
+
+  it("checks every required scope across its tool group", async () => {
     const tester = await registerUser(db, { email: "mcp-http-scopes@example.test", name: "Scopes", password: "password123" });
     await inviteCountryMember(db, countryId, userId, tester.user.email, "MEMBER");
     const required = (name: string): string[] => {
@@ -312,8 +397,10 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
       return ["country:read"];
     };
     const before = await snapshot();
-    for (const scope of MCP_SCOPES) {
-      const token = await createMcpToken(db, tester.user.countryId, `Without ${scope}`, tester.user.id, { scopes: MCP_SCOPES.filter(value => value !== scope) });
+    for (const scope of MCP_SCOPES.filter(value => value !== "tasks:create")) {
+      const token = await createMcpToken(db, tester.user.countryId, `Without ${scope}`, tester.user.id, {
+        scopes: MCP_SCOPES.filter(value => value !== scope && (scope !== "tasks:write" || value !== "tasks:create")),
+      });
       const restricted = await connect(token.token);
       for (const tool of tools.filter(tool => required(tool.name).includes(scope))) {
         expect(errorCode(await restricted.callTool({ name: tool.name, arguments: minimal(tool) })), `${scope}/${tool.name}`).toBe("FORBIDDEN_SCOPE");
@@ -355,8 +442,13 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
     });
     const read = result<{items: Array<{id:string;status?:string}>}>(await call("country.list", {view:"compact"}));
     expect(read.items.find(item => item.id === first!.id)).toMatchObject({status: "COMPLETED"});
+    const scopedKey = await createMcpToken(db, first!.id, "Project only", userId, { restrictToCountry: true, scopes: ["country:read"] });
+    const accountKey = await createMcpToken(db, first!.id, "Account access", userId, { scopes: ["country:read"] });
+    expect(await authenticateMcpToken(db, `Bearer ${scopedKey.token}`)).toMatchObject({ countryId: first!.id });
     expect(errorCode(await call("country.delete", {countryId: first!.id, confirmName: "Другое имя"}))).toBe("INVALID_INPUT");
     expect(result(await call("country.delete", {countryId: first!.id, confirmName: input.name}))).toMatchObject({ok:true});
+    expect(await authenticateMcpToken(db, `Bearer ${scopedKey.token}`)).toBeNull();
+    expect(await authenticateMcpToken(db, `Bearer ${accountKey.token}`)).toEqual({ userId, tokenId: accountKey.id, scopes: ["country:read"] });
     expect(errorCode(await create())).toBe("CONFLICT");
     expect(await service.getCountry(countryId)).toMatchObject({id: countryId});
   });
@@ -473,10 +565,10 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
     const corruptClient = await connect(corrupt.token);
     await db.prepare("UPDATE mcp_tokens SET scopes_json=? WHERE id=?").run(JSON.stringify(["country:read", "not-a-scope"]), corrupt.id);
     await expect(call("country.list", {}, corruptClient)).rejects.toThrow();
-    const rotated = await createMcpToken(db, countryId, "Rotated owner", userId);
+    const rotated = await rotateMcpToken(db, userId, ownerTokenId);
     await expect(call("country.get")).rejects.toThrow();
     expect(result<{ country: { id: string } }>(await call("country.get", {}, await connect(rotated.token))).country.id).toBe(countryId);
-    ownerToken = rotated.token; client = await connect();
+    ownerToken = rotated.token; ownerTokenId = rotated.id; client = await connect();
   });
 
   it("recovers after client timeout/disconnect and does not expose internal errors", async () => {
@@ -494,7 +586,6 @@ describe("real MCP HTTP catalog, authorization and lifecycle", { timeout: 60_000
       const denied = await call("city.list"); expect(errorCode(denied)).toBe("INTERNAL_ERROR");
       expect(JSON.stringify(denied)).not.toContain("private database connection secret");
     } finally { broken.mockRestore(); }
-    expect(MCP_SCOPES).toHaveLength(7);
   });
 });
 
@@ -531,7 +622,28 @@ it("accepts HTTP generation jobs, polls persisted worker results and replays wit
     const district = await execute<DistrictDto>("district.create", { cityId: city.id, name: "Фоновый район", activate: true, idempotencyKey: "http-job-district" });
     const task = await execute<TaskDto>("task.create", { cityId: city.id, districtId: district.id, title: "Фоновая задача", estimate: 1, idempotencyKey: "http-job-task" });
     expect(result<TaskDto>(await client.callTool({ name: "task.get", arguments: { countryId, taskId: task.id } })).id).toBe(task.id);
-    expect(await db.prepare("SELECT COUNT(*)::integer AS count FROM world_generation_jobs_v1 WHERE country_id=?").get(countryId)).toEqual({ count: 3 });
+    const creatorKey = await createMcpToken(db, countryId, "Create only", owner.user.id, { scopes: ["tasks:create"] });
+    const creator = new Client({ name: "create-only", version: "1.0.0" }, { versionNegotiation: { mode: "auto" } });
+    try {
+      await creator.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${creatorKey.token}` } },
+      }));
+      const request = { name: "task.create", arguments: {
+        countryId, cityId: city.id, districtId: district.id, title: "Создание без чтения", estimate: 1, idempotencyKey: "http-job-create-only",
+      } };
+      const accepted = result<{ job: { id: string } }>(await creator.callTool(request));
+      const poll = { name: "world_generation.get", arguments: { countryId, jobId: accepted.job.id, view: "full" } };
+      expect(result(await creator.callTool(poll))).toMatchObject({ status: "PENDING" });
+      expect(await processNextWorldGenerationJob(db, worker, "http-worker")).toBe(true);
+      const completed = result<{ status: string; result: Record<string, unknown> }>(await creator.callTool(poll));
+      expect(completed).toMatchObject({ status: "COMPLETED", result: { kind: "task.command-result", title: "Создание без чтения" } });
+      expect(completed.result).not.toHaveProperty("description");
+      expect(completed.result).not.toHaveProperty("documents");
+      const retry = result(await creator.callTool(request));
+      expect(retry).toMatchObject(completed.result);
+      expect(retry).not.toHaveProperty("documents");
+    } finally { await creator.close(); }
+    expect(await db.prepare("SELECT COUNT(*)::integer AS count FROM world_generation_jobs_v1 WHERE country_id=?").get(countryId)).toEqual({ count: 4 });
   } finally { await client.close(); await app.close(); await db.close(); }
 }, 30_000);
 

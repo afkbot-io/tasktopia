@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { authenticateMcpToken, countryRole, createMcpToken, registerUser } from "../src/server/auth";
+import { authenticateMcpToken, countryRole, createMcpToken, registerUser, rotateMcpToken } from "../src/server/auth";
 import { createTestDb, type Db } from "../src/server/db";
-import { MCP_SCOPES } from "../src/shared/contracts";
 
 describe("MCP token activity is bounded telemetry with fresh authorization", () => {
   let db: Db;
@@ -34,7 +33,7 @@ describe("MCP token activity is bounded telemetry with fresh authorization", () 
   it("authenticates fifty parallel reads with one physical activity update and the same identity", async () => {
     expect(await lastUsed()).toBeNull();
     const results = await Promise.all(Array.from({ length: 50 }, authenticate));
-    for (const identity of results) expect(identity).toEqual({ userId, tokenId: key.id, scopes: MCP_SCOPES.filter(scope => scope !== "country:write") });
+    for (const identity of results) expect(identity).toEqual({ userId, tokenId: key.id, scopes: key.scopes });
     expect(await touches()).toBe(1);
     expect(await lastUsed()).not.toBeNull();
     await Promise.all(Array.from({ length: 10 }, authenticate));
@@ -55,7 +54,7 @@ describe("MCP token activity is bounded telemetry with fresh authorization", () 
   it("applies rotation revocation on the next read without changing the revoked key's telemetry", async () => {
     expect(await authenticate()).not.toBeNull();
     const used = await lastUsed();
-    const replacement = await createMcpToken(db, countryId, "Rotated activity contract", userId);
+    const replacement = await rotateMcpToken(db, userId, key.id);
     expect(await authenticate()).toBeNull();
     expect(await lastUsed()).toBe(used);
     expect(await touches()).toBe(1);

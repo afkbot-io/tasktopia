@@ -164,14 +164,22 @@ test("login, map and MCP token management", async ({ page, context }) => {
   await expect(page.getByRole("button", { name: "Скопировано" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(endpoint);
   await capture(page, "screenshots/release-mcp-settings.png");
-  await page.getByRole("button", { name: /Создать ключ|Заменить ключ/ }).click();
+  await page.getByRole("button", { name: "Новый ключ", exact: true }).click();
+  await page.getByLabel("Название ключа", { exact: true }).fill("Release QA");
+  await page.getByRole("button", { name: "Создать ключ", exact: true }).click();
   await expect(page.getByText("Ключ готов")).toBeVisible();
+  await page.locator(".settings-panel").screenshot({
+    path: test.info().outputPath("mcp-desktop.png"),
+    mask: [page.locator(".token-secret code")],
+  });
   await page.getByRole("button", { name: "Скопировать ключ" }).click();
   await expect(page.getByRole("button", { name: "Ключ скопирован" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^ttp_mcp_/);
-  await page.getByRole("button", { name: "Отозвать", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Отозвать", exact: true })).toHaveCount(0);
-  await expect(page.getByText("Отозван", { exact: true }).last()).toBeVisible();
+  const releaseKey = page.getByRole("article", { name: "Release QA", exact: true });
+  await releaseKey.getByRole("button", { name: "Удалить", exact: true }).click();
+  await releaseKey.getByRole("button", { name: "Подтвердить удаление", exact: true }).click();
+  await expect(releaseKey).toHaveCount(0);
+  await expect(page.locator(".token-secret")).toHaveCount(0);
   const settingsHeader = await page.locator(".settings-header").boundingBox();
   expect(settingsHeader?.y).toBeGreaterThanOrEqual(0);
   await page.getByRole("button", { name: "Профиль" }).click();

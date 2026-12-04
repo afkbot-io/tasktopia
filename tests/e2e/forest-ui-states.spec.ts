@@ -33,53 +33,103 @@ test("без буфера обмена ссылка доступна в карт
   expect(dialogs).toEqual([]);
 });
 
-test("пустое состояние, ошибка, ожидание, секрет и отзыв MCP-ключа доступны в новой теме", async ({ page }, info) => {
-  const registration = await page.request.post("/api/auth/register", { data: {
-    email: `forest-${info.project.name}-${Date.now()}@example.test`, name: "Хранитель атласа",
-    password: "forest-test-password", passwordConfirmation: "forest-test-password",
-    countryName: "Атлас проверки", cityName: "Проверочный город",
-  } });
-  expect(registration.ok()).toBe(true);
-  await page.setViewportSize({ width: 320, height: 844 });
-  await page.goto("/");
-  await page.locator(".profile-menu > summary").click();
-  await page.getByRole("button", { name: "Аккаунт и настройки", exact: true }).click();
-  await page.getByRole("button", { name: "MCP-интеграция", exact: true }).click();
-  const panel = page.locator(".settings-panel");
-  const submit = panel.getByRole("button", { name: "Создать ключ", exact: true });
-  await panel.getByLabel("Название ключа", { exact: true }).fill("");
-  await expect(submit).toBeDisabled();
-  await expect(panel.locator(".token-list")).toHaveCount(0);
-  await panel.getByLabel("Название ключа", { exact: true }).fill("Проверка темы");
-  const endpoint = "**/api/tokens";
-  await page.route(endpoint, route => route.request().method() === "POST"
-    ? route.fulfill({ status: 503, json: { message: "Ключи временно недоступны" } }) : route.continue());
-  await submit.click();
-  await expect(panel.getByRole("alert")).toHaveText("Ключи временно недоступны");
-  expect((await new AxeBuilder({ page }).include(".settings-panel").withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
-  await page.screenshot({ path: info.outputPath("mcp-error.png") });
-  await page.unroute(endpoint);
+test.describe("Управление ключами на телефоне", () => {
+  test.use({ isMobile: true, hasTouch: true });
+  test("MCP-ключи независимо создаются, перевыпускаются и удаляются на узком экране", async ({ page }, info) => {
+    const registration = await page.request.post("/api/auth/register", { data: {
+      email: `forest-${info.project.name}-${Date.now()}@example.test`, name: "Хранитель атласа",
+      password: "forest-test-password", passwordConfirmation: "forest-test-password",
+      countryName: "Атлас проверки", cityName: "Проверочный город",
+    } });
+    expect(registration.ok()).toBe(true);
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.goto("/");
+    await page.locator(".profile-menu > summary").click();
+    await page.getByRole("button", { name: "Аккаунт и настройки", exact: true }).click();
+    await page.getByRole("button", { name: "MCP-интеграция", exact: true }).click();
+    const panel = page.locator(".settings-panel");
+    const newKey = panel.getByRole("button", { name: "Новый ключ", exact: true });
+    const submit = panel.getByRole("button", { name: "Создать ключ", exact: true });
+    await expect(submit).toHaveCount(0);
+    await newKey.press("Enter");
+    await expect(panel.getByLabel("Название ключа", { exact: true })).toBeFocused();
+    await expect(newKey).toHaveCount(0);
+    await panel.getByRole("button", { name: "Отмена", exact: true }).tap();
+    await expect(newKey).toBeFocused();
+    await newKey.tap();
+    for (const select of await panel.locator(".token-form select").all()) expect((await select.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await panel.getByLabel("Название ключа", { exact: true }).fill("");
+    await expect(submit).toBeDisabled();
+    await expect(panel.locator(".token-list")).toHaveCount(0);
+    await panel.getByLabel("Название ключа", { exact: true }).fill("Проверка темы");
+    const endpoint = "**/api/tokens";
+    await page.route(endpoint, route => route.request().method() === "POST"
+      ? route.fulfill({ status: 503, json: { message: "Ключи временно недоступны" } }) : route.continue());
+    await submit.click();
+    await expect(panel.getByRole("alert")).toHaveText("Ключи временно недоступны");
+    expect((await new AxeBuilder({ page }).include(".settings-panel").withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    await page.screenshot({ path: info.outputPath("mcp-error.png") });
+    await page.unroute(endpoint);
 
-  let resume!: () => void;
-  const gate = new Promise<void>(resolve => { resume = resolve; });
-  await page.route(endpoint, async route => {
-    if (route.request().method() === "POST") await gate;
-    await route.continue();
+    let resume!: () => void;
+    const gate = new Promise<void>(resolve => { resume = resolve; });
+    await page.route(endpoint, async route => {
+      if (route.request().method() === "POST") await gate;
+      await route.continue();
+    });
+    await submit.click();
+    await expect(panel.getByRole("button", { name: "Подождите…", exact: true })).toBeDisabled();
+    resume();
+    await expect(panel.locator(".token-secret")).toBeVisible();
+    await expect(panel.locator(".token-list article")).toHaveCount(1);
+    expect((await new AxeBuilder({ page }).include(".settings-panel").withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await panel.locator(".token-secret").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("mcp-secret.png"), mask: [panel.locator(".token-secret code")] });
+    const reader = panel.getByRole("article", { name: "Проверка темы", exact: true });
+    await expect(reader).toContainText("Только чтение");
+    const originalPrefix = await reader.locator("code").innerText();
+    await panel.getByRole("button", { name: "Профиль", exact: true }).click();
+    await expect(panel.locator(".token-secret")).toHaveCount(0);
+    await panel.getByRole("button", { name: "MCP-интеграция", exact: true }).click();
+    await panel.getByRole("button", { name: "Скрыть секрет", exact: true }).tap();
+    await newKey.tap();
+    await panel.getByLabel("Название ключа", { exact: true }).fill("Ключ агента");
+    await panel.getByRole("combobox", { name: "Права", exact: true }).selectOption("add");
+    await submit.click();
+    const agent = panel.getByRole("article", { name: "Ключ агента", exact: true });
+    await expect(agent).toContainText("Добавление");
+    await expect(reader.locator("code")).toHaveText(originalPrefix);
+
+    await reader.getByRole("button", { name: "Перевыпустить", exact: true }).click();
+    await reader.getByRole("button", { name: "Отмена", exact: true }).press("Escape");
+    await expect(reader.getByRole("button", { name: "Перевыпустить", exact: true })).toBeFocused();
+    await expect(reader.locator("code")).toHaveText(originalPrefix);
+    await reader.getByRole("button", { name: "Перевыпустить", exact: true }).click();
+    await reader.getByRole("button", { name: "Подтвердить перевыпуск", exact: true }).click();
+    await expect(reader.locator("code")).not.toHaveText(originalPrefix);
+    await expect(reader).toContainText("Только чтение");
+    await expect(agent).toBeVisible();
+
+    const keyEndpoint = "**/api/tokens/*";
+    await page.route(keyEndpoint, route => route.request().method() === "DELETE"
+      ? route.fulfill({ status: 503 }) : route.continue());
+    await reader.getByRole("button", { name: "Удалить", exact: true }).click();
+    await reader.getByRole("button", { name: "Подтвердить удаление", exact: true }).click();
+    await expect(panel.getByRole("alert")).toContainText("Не удалось подтвердить удаление");
+    await expect(reader).toBeVisible();
+    await page.unroute(keyEndpoint);
+
+    await reader.getByRole("button", { name: "Удалить", exact: true }).click();
+    await reader.getByRole("button", { name: "Подтвердить удаление", exact: true }).click();
+    await expect(reader).toHaveCount(0);
+    await expect(panel.locator(".token-secret")).toHaveCount(0);
+    await expect(newKey).toBeFocused();
+    await expect(agent).toBeVisible();
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await panel.locator(".token-list").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("mcp-independent-keys.png") });
   });
-  await submit.click();
-  await expect(panel.getByRole("button", { name: "Подождите…", exact: true })).toBeDisabled();
-  resume();
-  await expect(panel.locator(".token-secret")).toBeVisible();
-  await expect(panel.locator(".token-list article")).toHaveCount(1);
-  expect((await new AxeBuilder({ page }).include(".settings-panel").withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
-  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await panel.locator(".token-secret").scrollIntoViewIfNeeded();
-  await page.screenshot({ path: info.outputPath("mcp-secret.png"), mask: [panel.locator(".token-secret code")] });
-  await panel.getByRole("button", { name: "Отозвать", exact: true }).click();
-  await expect(panel.locator(".token-list article")).toHaveClass("revoked");
-  await expect(panel.locator(".token-status")).toHaveText("Отозван");
-  await panel.locator(".token-list").scrollIntoViewIfNeeded();
-  await page.screenshot({ path: info.outputPath("mcp-revoked.png"), mask: [panel.locator(".token-secret code")] });
 });
 
 test("корневой шрифт 200%, уменьшенное движение и горизонтальный экран сохраняют навигацию", async ({ page }, info) => {

@@ -1,4 +1,13 @@
 import type { Db, Row } from "./db";
+import type { TaskCommandResultDto } from "../shared/task-read-contracts";
+
+export function taskCommandResult(countryId: string, task: Omit<TaskCommandResultDto, "kind" | "version" | "countryId">): TaskCommandResultDto {
+  const { id, taskNumber, cityId, districtId, currentDistrictId, title, workItemType, estimate, priority, status, progress, stage, updatedAt } = task;
+  return {
+    kind: "task.command-result", version: 1, countryId, id, taskNumber, cityId, districtId,
+    ...(currentDistrictId ? { currentDistrictId } : {}), title, workItemType, estimate, priority, status, progress, stage, updatedAt,
+  };
+}
 
 // Keep heavy material columns out of the SELECT itself; to_jsonb(t)-keys would
 // still detoast/serialize them before discarding them.
