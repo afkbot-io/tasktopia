@@ -22,6 +22,8 @@ import {
   createCountry,
   deleteOwnedCountry,
   createMcpToken,
+  rotateMcpToken,
+  parseMcpScopes,
   EmailAlreadyRegisteredError,
   getSessionUser,
   inviteCountryMember,
@@ -37,7 +39,7 @@ import {
   updateAccountName,
 } from "./auth";
 import { BUILDING_CATALOG } from "../shared/catalog";
-import { MCP_SCOPES, type McpScope, type ViewportPayloadDto } from "../shared/contracts";
+import { MCP_SCOPES, type ViewportPayloadDto } from "../shared/contracts";
 import { SAFE_HTTP_ERROR_MESSAGES } from "../shared/http-errors";
 import { config } from "./config";
 import { APP_VERSION } from "./version";
@@ -63,10 +65,12 @@ const loginSchema = z.object({
   email: z.string().trim().email({ message: "Введите корректный email" }).max(254, { message: "Email слишком длинный" }),
   password: z.string().min(1, { message: "Введите пароль" }).max(128, { message: "Пароль слишком длинный" }),
 }).strict();
+const tokenLifetime = z.union([z.literal(30), z.literal(90), z.literal(365)]).optional();
 const tokenSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
-  scopes: z.array(z.enum(MCP_SCOPES as [McpScope, ...McpScope[]])).min(1).max(MCP_SCOPES.length).optional(),
-  expiresInDays: z.union([z.literal(30), z.literal(90), z.literal(365)]).optional(),
+  scopes: z.array(z.enum(MCP_SCOPES)).min(1).max(MCP_SCOPES.length).optional(),
+  expiresInDays: tokenLifetime,
+  countryId: z.string().uuid().optional(),
 }).strict();
 const countrySchema = z.object(countryCreation).partial({ idempotencyKey: true }).strict();
 const countryProfileSchema = z.object({
@@ -1039,46 +1043,65 @@ export async function registerRoutes(app: FastifyInstance, db: Db, service: AppS
           });
 
   app.get("/api/tokens", async (request, reply) => {
-            const user = await requireUser(db, request, reply);
-            if (!user) return reply;
-            return (await db.prepare("SELECT id, name, token_prefix, scopes_json, expires_at, last_used_at, revoked_at, created_at FROM mcp_tokens WHERE user_id = ? ORDER BY created_at DESC")
-                                                  .all(user.id)).map((row) => {
-                                                    const raw = (row as Record<string, unknown>).scopes_json;
-                                                    return {
-                                                      id: row.id, name: row.name, prefix: row.token_prefix,
-                                                      scopes: typeof raw === "string" ? JSON.parse(raw) : raw,
-                                                      expiresAt: row.expires_at, lastUsedAt: row.last_used_at,
-                                                      revokedAt: row.revoked_at, createdAt: row.created_at,
-                                                    };
-                                                  });
-          });
-
-  app.post("/api/tokens", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request, reply) => {
     const user = await requireUser(db, request, reply);
     if (!user) return reply;
+    reply.header("Cache-Control", "private, no-store");
+    const rows = await db.prepare(`SELECT t.id, t.name, t.token_prefix, t.scopes_json, t.expires_at, t.last_used_at,
+      t.revoked_at, t.created_at, t.restricted_to_country, t.country_id, c.name AS country_name,
+      COALESCE(t.expires_at <= now(),false) AS expired
+      FROM mcp_tokens t
+      LEFT JOIN country_members m ON m.country_id = t.country_id AND m.user_id = t.user_id
+      LEFT JOIN countries c ON c.id = m.country_id
+      WHERE t.user_id = ? AND t.revoked_at IS NULL ORDER BY t.created_at DESC, t.id`).all(user.id);
+    return rows.flatMap(row => {
+      const scopes = parseMcpScopes(row.scopes_json);
+      return scopes ? [{
+        id: row.id, name: row.name, prefix: row.token_prefix, scopes,
+        countryId: row.restricted_to_country ? row.country_id : null,
+        countryName: row.restricted_to_country ? row.country_name : null,
+        expiresAt: row.expires_at, expired: row.expired, lastUsedAt: row.last_used_at,
+        revokedAt: row.revoked_at, createdAt: row.created_at,
+      }] : [];
+    });
+  });
+
+  async function withSessionLock<T>(userId: string, session: string | undefined, operation: () => Promise<T>): Promise<T> {
+    return transaction(db, async () => {
+      // Password changes use the same lock before revoking sessions and keys.
+      await db.prepare("SELECT id FROM users WHERE id = ? FOR UPDATE").get(userId);
+      if ((await getSessionUser(db, session))?.id !== userId) {
+        throw new DomainError("FORBIDDEN", "Сессия завершена. Войдите заново");
+      }
+      return operation();
+    });
+  }
+
+  const tokenRateLimit = { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } };
+  app.post("/api/tokens", tokenRateLimit, async (request, reply) => {
+    const user = await requireUser(db, request, reply);
+    if (!user) return reply;
+    reply.header("Cache-Control", "private, no-store");
     const body = parse(tokenSchema, request.body ?? {});
-    try {
-      return await transaction(db, async () => {
-        // Password reset holds this lock while revoking sessions and tokens.
-        await db.prepare("SELECT id FROM users WHERE id = ? FOR UPDATE").get(user.id);
-        if (!await getSessionUser(db, request.cookies[SESSION_COOKIE])) {
-          throw new DomainError("FORBIDDEN", "Сессия завершена. Войдите заново");
-        }
-        return createMcpToken(db, user.countryId, body.name ?? "Персональный MCP", user.id, {
-          scopes: body.scopes, expiresInDays: body.expiresInDays,
-        });
-      });
-    } catch (error) {
-      if (error instanceof Error && error.message.includes("scopes")) throw new DomainError("FORBIDDEN", error.message);
-      throw error;
-    }
+    return withSessionLock(user.id, request.cookies[SESSION_COOKIE], () =>
+      createMcpToken(db, body.countryId ?? user.countryId, body.name ?? "Персональный MCP", user.id, {
+        scopes: body.scopes, expiresInDays: body.expiresInDays, restrictToCountry: body.countryId !== undefined,
+      }));
+  });
+
+  app.post("/api/tokens/:tokenId/rotate", tokenRateLimit, async (request, reply) => {
+    const user = await requireUser(db, request, reply);
+    if (!user) return reply;
+    reply.header("Cache-Control", "private, no-store");
+    const tokenId = parse(z.string().uuid(), (request.params as { tokenId: string }).tokenId);
+    const { expiresInDays } = parse(z.object({ expiresInDays: tokenLifetime }).strict(), request.body ?? {});
+    return withSessionLock(user.id, request.cookies[SESSION_COOKIE], () => rotateMcpToken(db, user.id, tokenId, expiresInDays));
   });
 
   app.delete("/api/tokens/:tokenId", async (request, reply) => {
     const user = await requireUser(db, request, reply);
     if (!user) return reply;
     const tokenId = parse(z.string().uuid(), (request.params as { tokenId: string }).tokenId);
-    await db.prepare("UPDATE mcp_tokens SET revoked_at = ? WHERE id = ? AND user_id = ?").run(new Date().toISOString(), tokenId, user.id);
+    await db.prepare("UPDATE mcp_tokens SET revoked_at = now() WHERE id = ? AND user_id = ? AND revoked_at IS NULL").run(tokenId, user.id);
     return { ok: true };
   });
 }

@@ -407,45 +407,44 @@ input:focus { border-color: var(--ui-border-control); box-shadow: none; }
 .settings-section-heading { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--ui-border); background: var(--ui-raised); }
 .settings-section-heading h3 { margin: 0; color: var(--ui-text); font-size: 17px; line-height: 1.25; }
 .settings-section-heading p { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
-.step-badge { width: 28px; height: 28px; display: grid; place-items: center; flex: 0 0 auto; border: 1px solid var(--ui-border); border-radius: 8px; background: var(--ui-surface); color: var(--ui-text); font-size: 12px; font-weight: 800; }
 .endpoint-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; margin: 18px 20px 12px; padding: 14px; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--ui-raised); }
 .endpoint-card div { min-width: 0; display: grid; gap: 6px; }
 .endpoint-card span { color: var(--ui-text); font-size: 12px; font-weight: 800; }
 .endpoint-card code { overflow: hidden; color: var(--ui-text); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.endpoint-card button, .mcp-example button, .token-list button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--ui-border-control); border-radius: 8px; background: var(--ui-raised); color: var(--ui-text); font-weight: 750; cursor: pointer; }
-.mcp-guide-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; margin: 0 20px 14px; padding: 14px; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--ui-raised); }
-.mcp-guide-card > div:first-child { min-width: 0; display: grid; gap: 4px; }
-.mcp-guide-card strong { color: var(--ui-text); font-size: 13px; }
-.mcp-guide-card span { color: var(--ui-text); font-size: 12px; line-height: 1.45; }
-.mcp-guide-card code { overflow: hidden; color: var(--ui-text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.endpoint-card button, .token-actions button, .token-list button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--ui-border-control); border-radius: 8px; background: var(--ui-raised); color: var(--ui-text); font-weight: 750; cursor: pointer; }
 .mcp-guide-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .mcp-guide-actions a, .mcp-guide-actions button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 8px 12px; border: 1px solid var(--ui-border-control); border-radius: 8px; background: var(--ui-raised); color: var(--ui-link); font: inherit; font-size: 12px; font-weight: 750; text-decoration: none; cursor: pointer; }
-.mcp-steps { display: grid; gap: 8px; margin: 0; padding: 4px 28px 12px 54px; color: var(--ui-text); font-size: 12px; line-height: 1.55; }
-.mcp-steps code { color: var(--ui-text); overflow-wrap: anywhere; }
-.mcp-example { margin: 0 20px 18px; border: 1px solid var(--ui-border); border-radius: 9px; background: var(--ui-surface); }
-.mcp-example summary { padding: 12px 14px; color: var(--ui-text); font-size: 12px; font-weight: 800; cursor: pointer; }
-.mcp-example pre { margin: 0; overflow: auto; padding: 14px; border-top: 1px solid var(--ui-border); color: var(--ui-text); font: 12px/1.6 "SFMono-Regular", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-.mcp-example button { margin: 0 14px 14px; }
 .token-secret { display: grid; gap: 12px; margin: 18px 20px 0; padding: 16px; border: 1px solid var(--ui-warning); border-radius: 11px; background: var(--ui-warning-bg); }
-.token-secret > div { display: grid; gap: 4px; }
+.token-secret > div:first-child { display: grid; gap: 4px; }
 .token-secret span { color: var(--ui-warning); font-size: 12px; }
 .token-secret code { padding: 10px; overflow-wrap: anywhere; border-radius: 7px; background: var(--ui-warning-bg); color: var(--ui-warning); font-size: 13px; }
 .token-secret button { justify-self: start; }
-.token-form { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 14px; padding: 18px 20px; }
+.token-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, .75fr); gap: 12px 16px; padding: 18px 20px; }
 .token-form select { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid var(--ui-border-control); border-radius: 9px; background: var(--ui-raised); color: var(--ui-text); }
 .token-form fieldset { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; margin: 0; padding: 14px; border: 1px solid var(--ui-border); border-radius: 10px; }
 .token-form legend { padding: 0 7px; color: var(--ui-text); font-size: 12px; font-weight: 800; }
 .token-form fieldset label { display: grid; grid-template-columns: 20px 1fr; align-items: center; gap: 9px; min-height: 32px; color: var(--ui-text); font-size: 12px; }
 .token-form input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--ui-accent); }
-.token-warning { grid-column: 1 / -1; margin: 0; color: var(--ui-warning); font-size: 12px; line-height: 1.45; }
+.token-preset-hint { grid-column: 1 / -1; margin: 0; color: var(--ui-muted); font-size: 13px; line-height: 1.45; }
+.token-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.token-list article > .token-actions { justify-content: flex-end; }
+.token-list article > .token-confirm { display: grid; max-width: 290px; }
+.token-confirm p { margin: 0 0 4px; color: var(--ui-warning); font-size: 13px; line-height: 1.45; }
+.token-empty { margin: 0 20px 20px; color: var(--ui-muted); font-size: 13px; }
+.token-expired { margin: 0 20px 20px; }
+.token-expired summary { padding: 10px 0; min-height: 44px; cursor: pointer; color: var(--ui-text); }
+.token-expired .token-list { padding: 0; }
+.token-scopes { color: var(--ui-muted); font-size: 13px; line-height: 1.4; }
+.token-scopes summary { min-height: 36px; padding: 8px 0; cursor: pointer; }
+.token-scopes ul { margin: 0 0 4px; padding-inline-start: 18px; }
+.mcp-key-help { margin: 0 20px 18px; }
 .token-submit { grid-column: 1 / -1; justify-self: start; min-width: 170px; }
 .token-list { display: grid; gap: 10px; padding: 0 20px 20px; }
-.token-list article { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--ui-raised); }
-.token-list article div { min-width: 0; display: grid; gap: 4px; }
-.token-list article strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.token-list code, .token-status { color: var(--ui-text); font-size: 12px; }
+.token-list article { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--ui-raised); }
+.token-list article > div:first-child { min-width: 0; display: grid; gap: 4px; }
+.token-list article strong { overflow-wrap: anywhere; }
+.token-list code { color: var(--ui-text); font-size: 12px; }
 .token-list small { color: var(--ui-muted); font-size: 12px; line-height: 1.45; }
-.token-list .revoked { opacity: .55; }
 .profile-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; padding: 20px; }
 .profile-form button { min-height: 46px; }
 .push-card-body { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 18px 20px; }
@@ -516,20 +515,17 @@ input:focus { border-color: var(--ui-border-control); box-shadow: none; }
   .endpoint-card { grid-template-columns: 1fr; margin: 14px; }
   .endpoint-card code { white-space: normal; overflow-wrap: anywhere; }
   .endpoint-card button { justify-self: start; min-height: 44px; }
-  .mcp-guide-card { grid-template-columns: 1fr; margin: 0 14px 14px; }
-  .mcp-guide-card code { white-space: normal; overflow-wrap: anywhere; }
   .mcp-guide-actions { justify-content: stretch; }
   .mcp-guide-actions a, .mcp-guide-actions button { flex: 1 1 150px; min-height: 44px; }
-  .mcp-steps { padding: 2px 24px 12px 42px; }
-  .mcp-example { margin: 0 14px 14px; }
   .token-secret { margin: 14px 14px 0; padding: 14px; }
   .token-form { grid-template-columns: 1fr; padding: 16px 14px; }
-  .token-form fieldset, .token-warning, .token-submit { grid-column: 1; }
+  .token-form fieldset, .token-preset-hint, .token-submit { grid-column: 1; }
   .token-form fieldset { grid-template-columns: 1fr; }
   .token-submit { width: 100%; min-height: 46px; }
   .token-list { padding: 0 14px 16px; }
-  .token-list article { grid-template-columns: minmax(0, 1fr) auto; }
-  .token-list article > button { grid-column: 1 / -1; justify-self: start; min-height: 44px; }
+  .token-list article { grid-template-columns: minmax(0, 1fr); }
+  .token-list article > .token-actions { justify-content: flex-start; }
+  .token-empty, .token-expired, .mcp-key-help { margin-inline: 14px; }
   .profile-form { grid-template-columns: 1fr; padding: 16px 14px; }
   .profile-form button { width: 100%; }
   .push-card-body { grid-template-columns: 1fr; padding: 16px 14px; }

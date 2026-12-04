@@ -33,7 +33,7 @@ test("без буфера обмена ссылка доступна в карт
   expect(dialogs).toEqual([]);
 });
 
-test("пустое состояние, ошибка, ожидание, секрет и отзыв MCP-ключа доступны в новой теме", async ({ page }, info) => {
+test("MCP-ключи независимо создаются, перевыпускаются и удаляются на узком экране", async ({ page }, info) => {
   const registration = await page.request.post("/api/auth/register", { data: {
     email: `forest-${info.project.name}-${Date.now()}@example.test`, name: "Хранитель атласа",
     password: "forest-test-password", passwordConfirmation: "forest-test-password",
@@ -75,11 +75,33 @@ test("пустое состояние, ошибка, ожидание, секр�
   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await panel.locator(".token-secret").scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("mcp-secret.png"), mask: [panel.locator(".token-secret code")] });
-  await panel.getByRole("button", { name: "Отозвать", exact: true }).click();
-  await expect(panel.locator(".token-list article")).toHaveClass("revoked");
-  await expect(panel.locator(".token-status")).toHaveText("Отозван");
+  const reader = panel.getByRole("article", { name: "Проверка темы", exact: true });
+  await expect(reader).toContainText("Только чтение");
+  const originalPrefix = await reader.locator("code").innerText();
+  await panel.getByLabel("Название ключа", { exact: true }).fill("Ключ агента");
+  await panel.getByRole("combobox", { name: "Права", exact: true }).selectOption("add");
+  await submit.click();
+  const agent = panel.getByRole("article", { name: "Ключ агента", exact: true });
+  await expect(agent).toContainText("Добавление");
+  await expect(reader.locator("code")).toHaveText(originalPrefix);
+
+  await reader.getByRole("button", { name: "Перевыпустить", exact: true }).click();
+  await reader.getByRole("button", { name: "Отмена", exact: true }).click();
+  await expect(reader.locator("code")).toHaveText(originalPrefix);
+  await reader.getByRole("button", { name: "Перевыпустить", exact: true }).click();
+  await reader.getByRole("button", { name: "Подтвердить перевыпуск", exact: true }).click();
+  await expect(reader.locator("code")).not.toHaveText(originalPrefix);
+  await expect(reader).toContainText("Только чтение");
+  await expect(agent).toBeVisible();
+
+  await reader.getByRole("button", { name: "Удалить", exact: true }).click();
+  await reader.getByRole("button", { name: "Подтвердить удаление", exact: true }).click();
+  await expect(reader).toHaveCount(0);
+  await expect(panel.locator(".token-secret")).toHaveCount(0);
+  await expect(agent).toBeVisible();
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await panel.locator(".token-list").scrollIntoViewIfNeeded();
-  await page.screenshot({ path: info.outputPath("mcp-revoked.png"), mask: [panel.locator(".token-secret code")] });
+  await page.screenshot({ path: info.outputPath("mcp-independent-keys.png") });
 });
 
 test("корневой шрифт 200%, уменьшенное движение и горизонтальный экран сохраняют навигацию", async ({ page }, info) => {

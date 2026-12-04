@@ -1,6 +1,7 @@
 import fastifyCookie from "@fastify/cookie";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { authenticateMcpToken } from "../src/server/auth";
 import { AppService } from "../src/server/app-service";
 import { createTestDb, type Db } from "../src/server/db";
 import { registerRoutes } from "../src/server/routes";
@@ -128,6 +129,45 @@ describe("country collaboration HTTP boundary", () => {
     const removed = await app.inject({ method: "DELETE", url: `/api/countries/${countryId}/members/${memberId}`, headers: { cookie: ownerCookie } });
     expect(removed.statusCode).toBe(200);
     expect(revoked).toEqual([{ countryId, userId: memberId }]);
+  }, 60_000);
+
+  it("manages multiple keys independently, including concurrent rotation and owner-only deletion", async () => {
+    const cookie = await register("key-owner@example.test", "Key owner");
+    const outsider = await register("key-outsider@example.test", "Key outsider");
+    const headers = { cookie };
+    const bootstrap = await app.inject({ method: "GET", url: "/api/bootstrap", headers });
+    const countryId = bootstrap.json().country.id as string;
+    const created = await Promise.all([
+      app.inject({ method: "POST", url: "/api/tokens", headers, payload: { name: "Koko", countryId, scopes: ["country:read", "tasks:read"], expiresInDays: 30 } }),
+      app.inject({ method: "POST", url: "/api/tokens", headers, payload: { name: "Agent", scopes: ["tasks:create"] } }),
+    ]);
+    expect(created.map(response => response.statusCode)).toEqual([200, 200]);
+    const [reader, agent] = created.map(response => response.json<{ id: string; token: string }>());
+    expect(await authenticateMcpToken(db, `Bearer ${reader!.token}`)).toMatchObject({ countryId, scopes: ["country:read", "tasks:read"] });
+    expect(await authenticateMcpToken(db, `Bearer ${agent!.token}`)).toMatchObject({ scopes: ["tasks:create"] });
+    const rotateUrl = `/api/tokens/${reader!.id}/rotate`;
+    const foreign = { cookie: outsider };
+    expect((await app.inject({ method: "POST", url: rotateUrl, headers: foreign })).statusCode).toBe(404);
+    await app.inject({ method: "DELETE", url: `/api/tokens/${agent!.id}`, headers: foreign });
+    expect(await authenticateMcpToken(db, `Bearer ${agent!.token}`)).not.toBeNull();
+
+    const attempts = await Promise.all(Array.from({ length: 2 }, () => app.inject({ method: "POST", url: rotateUrl, headers })));
+    expect(attempts.map(response => response.statusCode).sort()).toEqual([200, 409]);
+    const rotated = attempts.find(response => response.statusCode === 200)!.json<{ id: string; token: string; expiresAt: string; createdAt: string }>();
+    expect(Date.parse(rotated.expiresAt) - Date.parse(rotated.createdAt)).toBe(30 * 86_400_000);
+    expect(await authenticateMcpToken(db, `Bearer ${reader!.token}`)).toBeNull();
+    expect(await authenticateMcpToken(db, `Bearer ${rotated.token}`)).toMatchObject({ countryId, scopes: ["country:read", "tasks:read"] });
+    expect(await authenticateMcpToken(db, `Bearer ${agent!.token}`)).not.toBeNull();
+    expect((await app.inject({ method: "DELETE", url: `/api/tokens/${rotated.id}`, headers })).statusCode).toBe(200);
+    expect(await authenticateMcpToken(db, `Bearer ${rotated.token}`)).toBeNull();
+    const list = await app.inject({ method: "GET", url: "/api/tokens", headers });
+    expect(list.json()).toMatchObject([{ id: agent!.id, countryId: null }]);
+    expect(list.body).not.toContain(agent!.token);
+    expect(list.headers["cache-control"]).toContain("no-store");
+    await db.prepare("UPDATE mcp_tokens SET expires_at=now()-interval '1 minute' WHERE id=?").run(agent!.id);
+    const expired = await app.inject({ method: "GET", url: "/api/tokens", headers });
+    expect(expired.json()).toMatchObject([{ id: agent!.id, expired: true }]);
+    expect(await authenticateMcpToken(db, `Bearer ${agent!.token}`)).toBeNull();
   }, 60_000);
 
   it("enforces read-only viewer scopes at the token HTTP boundary", async () => {

@@ -37,13 +37,13 @@ describe("countries, government and personal task history", () => {
     expect(await removeCountryMember(db, secondCountryId, member.user.id)).toBe(true);
   });
 
-  it("reissues a personal MCP key without coupling authentication to the selected country", async () => {
+  it("keeps independently issued keys active regardless of the selected country", async () => {
     const owner = await registerUser(db, { email: "mcp@example.com", name: "MCP Person", password: "password-mcp" });
     const secondCountryId = await createCountry(db, owner.user.id, "MCP second country");
     const first = await createMcpToken(db, secondCountryId, "First", owner.user.id);
     const second = await createMcpToken(db, secondCountryId, "Second", owner.user.id);
 
-    expect(await authenticateMcpToken(db, `Bearer ${first.token}`)).toBeNull();
+    expect(await authenticateMcpToken(db, `Bearer ${first.token}`)).toMatchObject({ tokenId: first.id });
     expect(await authenticateMcpToken(db, `Bearer ${second.token}`)).toMatchObject({
       userId: owner.user.id,
     });
@@ -67,7 +67,7 @@ describe("countries, government and personal task history", () => {
     expect(new Date(token.expiresAt).getTime()).toBeGreaterThan(Date.now() + 29 * 24 * 60 * 60 * 1000);
     await expect(createMcpToken(db, owner.user.countryId, "Illegal write", viewer.user.id, {
                       scopes: ["country:read", "tasks:write"], expiresInDays: 30,
-                    })).rejects.toThrowError(/scopes/);
+                    })).rejects.toThrowError(/разрешения/);
 
     await db.prepare("UPDATE mcp_tokens SET expires_at = ? WHERE id = ?").run(new Date(Date.now() - 1_000).toISOString(), token.id);
     expect(await authenticateMcpToken(db, `Bearer ${token.token}`)).toBeNull();

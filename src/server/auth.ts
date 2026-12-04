@@ -2,7 +2,7 @@ import { DomainError } from "./domain-error";
 import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { MCP_READ_SCOPES, MCP_SCOPES, type CountryMemberDto, type CountryRole, type McpScope } from "../shared/contracts";
+import { MCP_SCOPES, mcpScopesForRole, type CountryMemberDto, type CountryRole, type McpScope } from "../shared/contracts";
 import type { Db } from "./db";
 import { now, transaction } from "./db";
 import { parseWorldTerrainProfile, type WorldTerrainProfile } from "../shared/world-terrain-profile";
@@ -262,68 +262,82 @@ export async function logout(db: Db, token: string | undefined): Promise<void> {
   if (token) await db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashToken(token));
 }
 
-export async function createMcpToken(
-  db: Db,
-  countryId: string,
-  name: string,
-  requestedUserId?: string,
-  options: { scopes?: McpScope[]; expiresInDays?: 30 | 90 | 365 } = {},
-): Promise<{ id: string; token: string; prefix: string; scopes: McpScope[]; expiresAt: string; createdAt: string }> {
-  const owner = await db.prepare("SELECT user_id FROM countries WHERE id = ?").get<{ user_id: string }>(countryId);
-  const userId = requestedUserId ?? owner?.user_id;
-  const role = userId ? await countryRole(db, userId, countryId) : null;
-  if (!userId || !role) throw new Error("Нет доступа к стране");
-  const id = randomUUID();
-  const secret = randomBytes(32).toString("base64url");
-  const token = `ttp_mcp_${secret}`;
-  const prefix = token.slice(0, 18);
-  const createdAt = now();
-  const maximumScopes = role === "VIEWER" ? MCP_READ_SCOPES : MCP_SCOPES.filter(scope => role === "OWNER" || scope !== "country:write");
-  const requestedScopes = options.scopes ?? maximumScopes.filter(scope => scope !== "country:write");
-  const scopes = [...new Set(requestedScopes)];
-  if (scopes.length === 0 || scopes.some((scope) => !MCP_SCOPES.includes(scope) || !maximumScopes.includes(scope))) {
-    throw new Error("Недопустимый набор MCP scopes для роли");
+type McpTokenLifetime = 30 | 90 | 365;
+type McpTokenOptions = { scopes?: McpScope[]; expiresInDays?: McpTokenLifetime; restrictToCountry?: boolean };
+
+export function parseMcpScopes(value: unknown): McpScope[] | null {
+  try {
+    const scopes: unknown = typeof value === "string" ? JSON.parse(value) : value;
+    if (!Array.isArray(scopes) || scopes.length === 0 || !scopes.every(scope => MCP_SCOPES.includes(scope))) return null;
+    return [...new Set<McpScope>(scopes)];
+  } catch {
+    return null;
   }
-  const expiresInDays = options.expiresInDays ?? 90;
-  const expiresAt = new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000).toISOString();
-  await transaction(db, async () => {
-                    await db.prepare("UPDATE mcp_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").run(createdAt, userId);
-                    await db.prepare(`INSERT INTO mcp_tokens
-      (id, country_id, user_id, name, token_hash, token_prefix, scopes_json, expires_at, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-                                              .run(id, countryId, userId, name.trim().slice(0, 80) || "Персональный MCP", hashToken(token), prefix, JSON.stringify(scopes), expiresAt, createdAt);
-                  });
-  return { id, token, prefix, scopes, expiresAt, createdAt };
 }
 
-export async function authenticateMcpToken(db: Db, header: string | string[] | undefined): Promise<{ userId: string; tokenId: string; scopes: McpScope[] } | null> {
+export async function createMcpToken(db: Db, countryId: string, name: string, requestedUserId?: string, options: McpTokenOptions = {}) {
+  const owner = requestedUserId ? undefined : await db.prepare("SELECT user_id FROM countries WHERE id = ?").get<{ user_id: string }>(countryId);
+  const userId = requestedUserId ?? owner?.user_id;
+  const role = userId ? await countryRole(db, userId, countryId) : null;
+  if (!userId || !role) throw new DomainError("FORBIDDEN", "Нет доступа к стране");
+  const maximumScopes = mcpScopesForRole(role);
+  const scopes = [...new Set(options.scopes ?? maximumScopes.filter(scope => scope !== "country:write" && scope !== "tasks:create"))];
+  if (scopes.length === 0 || !scopes.every(scope => maximumScopes.includes(scope))) {
+    throw new DomainError("FORBIDDEN", "Выбранные разрешения недоступны для вашей роли");
+  }
+
+  const id = randomUUID();
+  const token = `ttp_mcp_${randomBytes(32).toString("base64url")}`;
+  const prefix = token.slice(0, 18);
+  const createdAt = now();
+  const expiresAt = new Date(Date.parse(createdAt) + (options.expiresInDays ?? 90) * 86_400_000).toISOString();
+  await db.prepare(`INSERT INTO mcp_tokens
+    (id, country_id, user_id, name, token_hash, token_prefix, scopes_json, expires_at, created_at, restricted_to_country)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(id, countryId, userId, name.trim().slice(0, 80) || "Персональный MCP", hashToken(token), prefix,
+      JSON.stringify(scopes), expiresAt, createdAt, options.restrictToCountry ?? false);
+  return { id, token, prefix, scopes, expiresAt, createdAt, countryId: options.restrictToCountry ? countryId : null };
+}
+
+export async function rotateMcpToken(db: Db, userId: string, tokenId: string, expiresInDays?: McpTokenLifetime) {
+  return transaction(db, async () => {
+    const row = await db.prepare(`SELECT country_id, name, scopes_json, created_at, expires_at, revoked_at, restricted_to_country
+      FROM mcp_tokens WHERE id = ? AND user_id = ? FOR UPDATE`).get(tokenId, userId);
+    if (!row) throw new DomainError("NOT_FOUND", "Ключ не найден");
+    if (row.revoked_at) throw new DomainError("CONFLICT", "Этот ключ уже заменён или удалён");
+    const scopes = parseMcpScopes(row.scopes_json);
+    if (!scopes) throw new DomainError("CONFLICT", "Создайте новый ключ с актуальным набором прав");
+    const originalDays = Math.round((Date.parse(String(row.expires_at)) - Date.parse(String(row.created_at))) / 86_400_000);
+    const lifetime = expiresInDays ?? (originalDays === 30 || originalDays === 365 ? originalDays : 90);
+    const replacement = await createMcpToken(db, String(row.country_id), String(row.name), userId, {
+      scopes, expiresInDays: lifetime, restrictToCountry: row.restricted_to_country === true,
+    });
+    await db.prepare("UPDATE mcp_tokens SET revoked_at = ? WHERE id = ?").run(replacement.createdAt, tokenId);
+    return replacement;
+  });
+}
+
+export async function authenticateMcpToken(db: Db, header: string | string[] | undefined): Promise<{ userId: string; tokenId: string; scopes: McpScope[]; countryId?: string } | null> {
   if (Array.isArray(header) || !header) return null;
   const match = /^Bearer (ttp_mcp_[A-Za-z0-9_-]+)$/i.exec(header.trim());
   if (!match) return null;
   const token = match[1]!;
-  const row = await db.prepare(`SELECT id, country_id, user_id, scopes_json FROM mcp_tokens
+  const row = await db.prepare(`SELECT id, country_id, user_id, scopes_json, restricted_to_country FROM mcp_tokens
     WHERE token_hash = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`)
             .get(hashToken(token), now());
   if (!row) return null;
   const owner = row.user_id ? undefined : await db.prepare("SELECT user_id FROM countries WHERE id = ?").get<{ user_id: string }>(String(row.country_id));
   const userId = row.user_id ? String(row.user_id) : String(owner?.user_id);
   if (!userId || userId === "undefined") return null;
-  let storedScopes: McpScope[];
-  try {
-    const parsed = typeof row.scopes_json === "string" ? JSON.parse(row.scopes_json) as unknown : row.scopes_json;
-    if (!Array.isArray(parsed) || parsed.length === 0 || parsed.some((scope) => typeof scope !== "string" || !MCP_SCOPES.includes(scope as McpScope))) {
-      return null;
-    }
-    storedScopes = [...new Set(parsed as McpScope[])];
-  } catch {
-    return null;
-  }
+  const storedScopes = parseMcpScopes(row.scopes_json);
+  if (!storedScopes) return null;
   // Activity is telemetry, not an authorization cache. Concurrent reads still
   // validate the current token/scopes above; only one row update wins per minute.
   await db.prepare(`UPDATE mcp_tokens SET last_used_at = now()
     WHERE id = ? AND (last_used_at IS NULL OR last_used_at < now() - interval '60 seconds')`)
     .run(String(row.id));
-  return { userId, tokenId: String(row.id), scopes: storedScopes };
+  return { userId, tokenId: String(row.id), scopes: storedScopes,
+    ...(row.restricted_to_country === true ? { countryId: String(row.country_id) } : {}) };
 }
 
 /** The row lock serializes password changes against recovery and code rotation. */
