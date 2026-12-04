@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { openMapCity } from "./map-navigation";
-test("documents remain read-only, preserve context across task preview and fit a phone", async ({
+test("documents remain read-only, preserve context across task preview and fit a phone", { tag: "@compat" }, async ({
   page,
 }, info) => {
   const errors: string[] = [];

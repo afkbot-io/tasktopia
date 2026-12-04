@@ -249,7 +249,7 @@ test("карточка из списка блокирует фон и закры
   await expect(task).toBeFocused();
 });
 
-test("здание открывает свою карточку на карте телефона и компьютера", async ({ page }, info) => {
+test("здание открывает свою карточку на карте телефона и компьютера", { tag: "@compat" }, async ({ page }, info) => {
   await page.request.post("/api/auth/login", { data: { email: "demo@tasktopia.local", password: "tasktopia-demo" } });
   const [result] = await (await page.request.get("/api/tasks/search?q=1&limit=1")).json();
   const task = await (await page.request.get(`/api/tasks/${result.id}`)).json() as TaskDto;
@@ -326,7 +326,7 @@ test("длинное название и материалы не вытесня�
   await expect(page.locator(".task-modal")).toHaveCount(0);
 });
 
-test("touch: документы, карточка и меню работают при касании и смене ориентации", async ({ page, isMobile }, info) => {
+test("touch: документы, карточка и меню работают при касании и смене ориентации", { tag: "@mobile" }, async ({ page, isMobile }, info) => {
   test.skip(!isMobile, "Контексты с настоящим touch");
   await login(page);
   await page.getByRole("button", { name: "Доска строительства", exact: true }).tap();

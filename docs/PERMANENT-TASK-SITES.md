@@ -63,8 +63,9 @@ MCP `task.continue` сохраняет `districtId`, основное здани
   стран, reconnect, фоновая очередь и read-only HTTP.
 - `task-sprint-migration.test.ts`: заполненная схема0049 →0050, сохранность
   канонических строк/геометрии/истории и прежнего пути вставки.
-- `task-sprint-scale.test.ts`: сцена200 задач; отдельное ограниченное чтение
-  10 000 задач с20 000 этапов без истории в scene.
+- `task-sprint-scale.test.ts` проверяет сцену и пагинацию на 51 задаче. Команда
+  `npm run test:load` расширяет прогон до сцены с 200 задачами и чтения
+  10 000 задач с 20 000 этапами без истории в сцене.
 - `e2e/sprint-continuation.spec.ts`: настоящие MCP/WS, одна карточка,
   камера и повтор чтения в desktop и эмуляциях телефона.
 - `permanent-task-sites.test.ts` и `permanent-site-migration.test.ts`:

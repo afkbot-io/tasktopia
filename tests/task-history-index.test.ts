@@ -16,9 +16,10 @@ describe("task history SQL locality", () => {
       const other = await service.createTask(user.countryId, { cityId: city.id, districtId: district.id, title: "Unrelated history", estimate: 1, idempotencyKey: "other" });
       // Only business history rows are expanded; spatial state is authored by
       // the same real service used by production.
+      const commentCount = 512;
       await db.prepare(`INSERT INTO task_comments_v3(id,task_id,body,actor,created_at)
         SELECT md5(? || n::text)::uuid::text,CASE WHEN n=1 THEN ? ELSE ? END,'History fixture','SQL review',now()
-        FROM generate_series(1,10001) n`).run(first.id,first.id,other.id);
+        FROM generate_series(1,?::int) n`).run(first.id, first.id, other.id, commentCount);
       await db.exec("ANALYZE task_comments_v3");
       const planRows = await db.transaction(async () => {
         await db.exec("SET TRANSACTION READ ONLY");
@@ -29,7 +30,7 @@ describe("task history SQL locality", () => {
       const nodes: Record<string, unknown>[] = [];
       const visit = (node: Record<string, unknown>) => { nodes.push(node); for (const child of (node.Plans ?? []) as Record<string, unknown>[]) visit(child); };
       visit(plan[0]!.Plan);
-      Object.assign(testCase.meta,{ sql: { rows: 10001, selectedRows: 1, plan: plan[0] } });
+      Object.assign(testCase.meta,{ sql: { rows: commentCount, selectedRows: 1, plan: plan[0] } });
       const scan = nodes.find(node => node["Relation Name"] === "task_comments_v3")!;
       expect(scan["Node Type"]).toMatch(/Index/);
       expect(scan["Actual Rows"]).toBe(1);

@@ -73,7 +73,7 @@ async function expectConstructionWork(frames: () => Promise<CineSample[]>, taskI
   .toMatchObject({taskId,kind:'CONSTRUCT',phase:'WORK',fromStage,toStage,oldVisible:true,targetVisible:false});
 }
 
-test('реальные MCP комментарии и документы оживляют вход без чтения сцены, серия объединяется, стадия сохраняет дымок', async ({ page }, info) => {
+test('реальные MCP комментарии и документы оживляют вход без чтения сцены, серия объединяется, стадия сохраняет дымок', { tag: "@extended" }, async ({ page }, info) => {
  test.setTimeout(120000); await page.setViewportSize({width:1440,height:1000}); const f=await fixture(page,true);
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  const reads:string[]=[];page.on('request',r=>{const p=new URL(r.url()).pathname;if(r.method()==='GET'&&(/\/scene$|\/world\/viewport|\/chunks\//.test(p)))reads.push(p);});
@@ -257,7 +257,7 @@ test('touch-sized комментарий в reduced motion статичен, и�
  }finally{await f.cleanup();}
 });
 
-test('MCP/WebSocket keeps the old building through all stages, delivers a helicopter transfer and leaves ruins after demolition',async({page},info)=>{
+test('MCP/WebSocket keeps the old building through all stages, delivers a helicopter transfer and leaves ruins after demolition', { tag: "@extended" },async({page},info)=>{
  test.setTimeout(180000);
  if(info.project.use.isMobile)expect(page.viewportSize()!.width).toBeLessThan(500);
  else await page.setViewportSize({width:1440,height:1100});
@@ -366,14 +366,18 @@ test('delayed artwork, rapid stage coalescing, rollback, map departure and reduc
  }finally{await f.cleanup();}
 });
 
-test('touch-sized economy mode, trusted sound opt-in and cancellation remain usable',async({page,hasTouch},info)=>{
+test('touch-sized economy mode, trusted sound opt-in and cancellation remain usable', { tag: '@mobile' }, async({page,hasTouch},info)=>{
  test.setTimeout(90000);await page.setViewportSize({width:390,height:844});const f=await fixture(page);
  try{
   await f.focus(f.task);const settings=page.locator('.world-preferences:visible');if(hasTouch)await settings.locator('> summary').tap();else await settings.locator('> summary').click();
   await settings.getByLabel('Детализация').selectOption('ECONOMY');await settings.getByLabel('Звуки города').check();await expect(settings.getByLabel('Звуки города')).toBeChecked();
   await page.screenshot({path:info.outputPath('mobile-sound-preferences.png')});await page.keyboard.press('Escape');await page.keyboard.press('Escape');
-  await f.call('task.set_status',{taskId:f.task.id,status:'STARTED'});await expect(f.host).toHaveAttribute('data-cinematic-phases',/CONSTRUCT:WORK/);
-  expect(Number(await f.host.getAttribute('data-cinematic-workers'))).toBeLessThanOrEqual(3);
+  const { frames } = await observeCinematics(f.host);
+  await f.call('task.set_status',{taskId:f.task.id,status:'STARTED'});
+  await expectConstructionWork(frames, f.task.id, 1, 2);
+  const workFrames = (await frames()).filter(frame => frame.states.some(state =>
+    state.taskId === f.task.id && state.kind === 'CONSTRUCT' && state.phase === 'WORK'));
+  expect(Math.max(...workFrames.map(frame => frame.workers))).toBeLessThanOrEqual(3);
   await expect.poll(async()=>Number(await f.host.getAttribute('data-city-audio-played'))).toBeGreaterThan(0);
   await page.screenshot({path:info.outputPath('mobile-build-work.png')});
   await page.emulateMedia({reducedMotion:'reduce'});await expect(f.host).toHaveAttribute('data-city-cinematics','0');await expect(f.host).toHaveAttribute('data-city-audio-voices','0');
@@ -421,7 +425,7 @@ test('live cards stay current, reconnect skips old events and failed artwork can
  }finally{await page.context().setOffline(false);await f.cleanup();}
 });
 
-test('real-clock effects stay within the CPU and retained-heap budgets over repeated updates',async({page,browserName},info)=>{
+test('real-clock effects stay within the CPU and retained-heap budgets over repeated updates', { tag: "@extended" },async({page,browserName},info)=>{
  test.skip(browserName!=='chromium','CDP heap evidence requires Chromium');test.setTimeout(180000);await page.setViewportSize({width:1440,height:1100});const f=await fixture(page);
  try{
   await f.focus(f.task);const preferences=page.locator('.world-preferences:visible');await preferences.locator('> summary').click();await preferences.getByLabel('Детализация').selectOption('NORMAL');await page.keyboard.press('Escape');await page.keyboard.press('Escape');
@@ -572,7 +576,7 @@ test('park ground changes and demolition overriding unfinished work settle to au
  }finally{await f.cleanup();}
 });
 
-test('native road captures cover every scene without adding standalone props or browser errors',async({page},info)=>{
+test('native road captures cover every scene without adding standalone props or browser errors', { tag: "@extended" },async({page},info)=>{
  test.setTimeout(90000);await page.setViewportSize({width:1440,height:1100});await installSceneClock(page);const f=await fixture(page),kinds=new Set<string>(),errors:string[]=[],standalone:string[]=[];page.on('pageerror',error=>errors.push(error.message));page.on('request',request=>{if(/\/props\/[^/]+\.png/.test(request.url()))standalone.push(request.url());});
  try{
   await f.focus(f.task);await page.clock.pauseAt(await page.evaluate(()=>new Date(Date.now()+2000).toISOString()));

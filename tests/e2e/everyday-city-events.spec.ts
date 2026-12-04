@@ -39,7 +39,7 @@ test('real city exposes six education families, safe event pads and connected tr
 });
 
 for (const kind of ['OPEN_SCHOOL', 'OPEN_KINDERGARTEN', 'OPEN_SHOP', 'OPEN_FIRE', 'OPEN_BUILDING'] as const) {
-  test(`fresh MCP completion reveals ${kind} once after construction and never replays on reload`, async ({ page }, info) => {
+  test(`fresh MCP completion reveals ${kind} once after construction and never replays on reload`, { tag: kind === "OPEN_SCHOOL" ? [] : "@extended" }, async ({ page }, info) => {
     test.setTimeout(90000); const f = await everydayFixture(page), errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
     try {
       await f.focus(f.pendingSchool);

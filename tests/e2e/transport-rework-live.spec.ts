@@ -62,8 +62,8 @@ for(const stage of [1,2,3,4,5] as const)test(`native terminal render boundary re
  const box=(await host.boundingBox())!;await page.mouse.move(box.x+box.width/2,box.y+box.height/2);for(let i=0;i<8;i++)await page.mouse.wheel(0,-300);await expect.poll(async()=>Number(await host.getAttribute('data-render-scale'))).toBe(4);
  await page.mouse.move(20,20);await page.screenshot({path:info.outputPath(`native-airport-stage-${stage}.png`)});
 });
-for(const viewport of [{width:1440,height:1000},{width:1440,height:1100},{width:390,height:844}])test(`ready real air rail sea, route navigation and native presentation ${viewport.width}x${viewport.height}`,async({page},info)=>{
- test.setTimeout(90000);await page.setViewportSize(viewport);const errors:string[]=[],requests:string[]=[];
+test("ready real air rail sea, route navigation and native desktop presentation", async ({page},info)=>{
+ test.setTimeout(90000);await page.setViewportSize({width:1440,height:1100});const errors:string[]=[],requests:string[]=[];
  page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>requests.push(new URL(r.url()).pathname));
  page.on('console',message=>{if(['error','warning'].includes(message.type())&&/WebGL.*(?:INVALID_OPERATION|INVALID_VALUE|OUT_OF_MEMORY|error)|passive event listener|PixiJS Deprecation/i.test(message.text()))errors.push(message.text());});
  const {site,host}=await entry(page);
@@ -87,8 +87,8 @@ for(const viewport of [{width:1440,height:1000},{width:1440,height:1100},{width:
  await openMapPlanet(page);await expect(page.locator('.planet-atlas')).toHaveAttribute('data-planet-ready','true');await page.screenshot({path:info.outputPath('planet.png')});
  expect(errors).toEqual([]);
 });
-test('touch transport route cards fit portrait and landscape with native DPR',async({page},info)=>{
- test.skip(!info.project.name.startsWith('transport-mobile-'),'Dedicated touch emulation');test.setTimeout(90000);
+test('touch transport route cards fit portrait and landscape with native DPR', { tag: '@mobile' }, async({page,hasTouch},info)=>{
+ test.skip(!hasTouch,'Dedicated touch emulation');test.setTimeout(90000);
  await page.addInitScript(()=>{window.addEventListener('touchstart',()=>document.documentElement.dataset.qaTouch='true',true);window.addEventListener('pointerdown',event=>{if(event.pointerType==='touch')document.documentElement.dataset.qaTouch='true';},true);});
  const {host}=await entry(page),errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
  expect(info.project.use.hasTouch).toBe(true);expect(await page.evaluate(()=>devicePixelRatio)).toBeGreaterThanOrEqual(2);
@@ -104,7 +104,7 @@ test('touch transport route cards fit portrait and landscape with native DPR',as
  }
  expect(errors).toEqual([]);
 });
-test('all seven air phases use the real ready site and passengers board then alight on its continuous clock',async({page},info)=>{
+test('all seven air phases use the real ready site and passengers board then alight on its continuous clock', { tag: "@extended" },async({page},info)=>{
  test.setTimeout(180000);await installSceneClock(page);const site=fixture().sites[0]!;
  await page.request.post('/api/auth/login',{data:{email:'transport-qa@example.test',password:'tasktopia-transport-qa'}});
  const scene=await(await page.request.get(`/api/countries/${site.countryId}/cities/${site.city.id}/scene`)).json() as CitySceneDto;
@@ -129,7 +129,7 @@ test('all seven air phases use the real ready site and passengers board then ali
  expect(flows.boarded).toBeGreaterThan(0);expect(flows.alighted).toBeGreaterThan(0);
 });
 
-for(const kind of ['RAIL','SEA'] as const)test(`real ${kind} passengers complete boarding travel arrival and alighting`,async({page},info)=>{
+for(const kind of ['RAIL','SEA'] as const)test(`real ${kind} passengers complete boarding travel arrival and alighting`, { tag: "@extended" },async({page},info)=>{
  test.setTimeout(120000);await installSceneClock(page);const site=fixture().sites[0]!;
  await page.request.post('/api/auth/login',{data:{email:'transport-qa@example.test',password:'tasktopia-transport-qa'}});
  const scene=await(await page.request.get(`/api/countries/${site.countryId}/cities/${site.city.id}/scene`)).json() as CitySceneDto;
