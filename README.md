@@ -6,6 +6,25 @@
 
 ![Карта города Tasktopia](screenshots/dense-city-final/city-blocks.png)
 
+## Общий вход через Keycloak
+
+По умолчанию доступен прямой вход. Для дополнительного входа используйте
+существующий realm Gitmora и отдельный закрытый OIDC-клиент `tasktopia`.
+Укажите серверу `KEYCLOAK_ISSUER`, `KEYCLOAK_CLIENT_ID`
+и `KEYCLOAK_CLIENT_SECRET`. Issuer заканчивается путём realm,
+например `https://gitmora.example.com/auth/realms/gitmora`.
+Зарегистрируйте точный URL возврата
+`${APP_ORIGIN}/api/auth/keycloak/callback` с доменом этого кабинета.
+В клиенте включите Authorization Code, PKCE S256 и подпись ID token RS256.
+Настройте прокси так, чтобы у URL возврата не записывалась строка запроса.
+Примените штатные миграции базы перед запуском. [Настройка realm Gitmora](https://github.com/afkbot-io/gitmora/blob/main/docs/identity-hosting.md#общий-вход-для-notemora-ucaselab-и-tasktopia)
+
+При первом входе через Keycloak подтвердите пароль существующего аккаунта
+Tasktopia. Привязка использует точную пару issuer и subject из проверенного
+ID token. Проекты, роли и история остаются у исходного аккаунта. Прямой
+вход доступен и при недоступности Keycloak. Для отключения Keycloak уберите
+все три переменные из окружения приложения.
+
 ## Возможности
 
 - Задачи с ответственными, сроками, зависимостями, чек-листами и историей изменений.

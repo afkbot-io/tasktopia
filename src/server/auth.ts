@@ -1,3 +1,4 @@
+import { config } from "./config";
 import { DomainError } from "./domain-error";
 import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
@@ -46,7 +47,13 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-async function createSession(db: Db, userId: string): Promise<string> {
+export function setSessionCookie(reply: FastifyReply, raw: string) {
+  reply.setCookie(SESSION_COOKIE, raw, {
+    path: "/", httpOnly: true, sameSite: "strict", secure: config.secureCookie, maxAge: 30 * 24 * 60 * 60,
+  });
+}
+
+export async function createSession(db: Db, userId: string): Promise<string> {
   const token = randomBytes(32).toString("base64url");
   const createdAt = now();
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
@@ -226,13 +233,14 @@ export async function registerUser(db: Db, input: RegistrationInput): Promise<{ 
   }
 }
 
-export async function loginUser(db: Db, emailInput: string, password: string): Promise<{ user: AuthUser; session: string }> {
+export async function loginUser(db: Db, emailInput: string, password: string, afterPassword?: (userId: string) => Promise<void>): Promise<{ user: AuthUser; session: string }> {
   return transaction(db, async () => {
     const email = emailInput.trim().toLowerCase();
     const row = await db.prepare("SELECT id, email, name, password_hash, active_country_id FROM users WHERE email = ? FOR UPDATE").get(email);
     if (!row || !await verifyPassword(password, String(row.password_hash))) throw new Error("Неверный email или пароль");
     const active = await activeCountry(db, String(row.id), row.active_country_id ? String(row.active_country_id) : null);
     if (!active) throw new Error("У аккаунта нет доступной страны");
+    if (afterPassword) await afterPassword(String(row.id));
     const session = await createSession(db, String(row.id));
     return { user: { id: String(row.id), email: String(row.email), name: String(row.name), countryId: active.id, countryRole: active.role }, session };
   });

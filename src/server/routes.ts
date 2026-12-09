@@ -1,3 +1,4 @@
+import { linkKeycloakAfterPassword, registerKeycloakRoutes } from "./keycloak";
 import { ATTENTION_REASONS, BOARD_LANES, REPORT_PAGE_SIZE } from "../shared/city-report";
 import { cityCreation, countryCreation, countryTerrainProfile, projectLifecycle, sprintCreation } from "./project-lifecycle";
 import { readCityAlbum } from "./city-album-read";
@@ -35,6 +36,7 @@ import {
   removeCountryMember,
   requireUser,
   SESSION_COOKIE,
+  setSessionCookie,
   setActiveCountry,
   updateAccountName,
 } from "./auth";
@@ -64,6 +66,7 @@ const registerSchema = z.object({
 const loginSchema = z.object({
   email: z.string().trim().email({ message: "Введите корректный email" }).max(254, { message: "Email слишком длинный" }),
   password: z.string().min(1, { message: "Введите пароль" }).max(128, { message: "Пароль слишком длинный" }),
+  linkKeycloak: z.boolean().optional(),
 }).strict();
 const tokenLifetime = z.union([z.literal(30), z.literal(90), z.literal(365)]).optional();
 const tokenSchema = z.object({
@@ -198,8 +201,10 @@ export async function registerRoutes(app: FastifyInstance, db: Db, service: AppS
 
   const registrationEnabled = hooks.registrationEnabled ?? config.registrationEnabled;
   app.get("/api/auth/config", async (_request, reply) => {
-    return reply.header("Cache-Control", "no-store").send({ registrationEnabled });
+    return reply.header("Cache-Control", "no-store").send({ registrationEnabled, ...(config.KEYCLOAK_ISSUER && { keycloakEnabled: true }) });
   });
+
+  registerKeycloakRoutes(app, db);
 
   app.post("/api/auth/register", { config: { rateLimit: { max: config.authRateLimitMax, timeWindow: "1 minute" } } }, async (request, reply) => {
     if (!registrationEnabled) {
@@ -223,9 +228,7 @@ export async function registerRoutes(app: FastifyInstance, db: Db, service: AppS
       if (error instanceof EmailAlreadyRegisteredError) throw new DomainError("CONFLICT", error.message);
       throw error;
     }
-    reply.setCookie(SESSION_COOKIE, result.session, {
-      path: "/", httpOnly: true, sameSite: "strict", secure: config.secureCookie, maxAge: 30 * 24 * 60 * 60,
-    });
+    setSessionCookie(reply, result.session);
     return { user: result.user };
   });
 
@@ -233,14 +236,14 @@ export async function registerRoutes(app: FastifyInstance, db: Db, service: AppS
     const body = parse(loginSchema, request.body);
     let result;
     try {
-      result = await loginUser(db, body.email, body.password);
+      result = await loginUser(db, body.email, body.password, body.linkKeycloak
+        ? (userId) => linkKeycloakAfterPassword(db, request, reply, userId)
+        : undefined);
     } catch (error) {
       if (error instanceof Error && error.message === "Неверный email или пароль") throw new DomainError("UNAUTHENTICATED", error.message);
       throw error;
     }
-    reply.setCookie(SESSION_COOKIE, result.session, {
-      path: "/", httpOnly: true, sameSite: "strict", secure: config.secureCookie, maxAge: 30 * 24 * 60 * 60,
-    });
+    setSessionCookie(reply, result.session);
     return { user: result.user };
   });
 
