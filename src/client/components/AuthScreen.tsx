@@ -16,6 +16,7 @@ export function AuthScreen({ onAuthenticated, initialError = "" }: {
   const submitting = useRef(false);
   const [pending, setPending] = useState(false);
   const [countryLoadFailed, setCountryLoadFailed] = useState(false);
+  const [keycloakEnabled, setKeycloakEnabled] = useState(false);
   const [registrationEnabled, setRegistrationEnabled] = useState(false);
   const [configState,setConfigState]=useState<'loading'|'ready'|'error'>('loading');
   const [configAttempt,setConfigAttempt]=useState(0);
@@ -24,7 +25,13 @@ export function AuthScreen({ onAuthenticated, initialError = "" }: {
   const accountDraft = useRef<Record<string, FormDataEntryValue>>({});
   const formRef = useRef<HTMLFormElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
-  const visibleError = error || initialError;
+  const target = new URL(location.href);
+  const keycloakStatus = target.searchParams.get("keycloak");
+  target.searchParams.delete("keycloak");
+  const returnTo = target.pathname + target.search + target.hash;
+  const linking = mode === "login" && keycloakEnabled && keycloakStatus === "link";
+  const visibleError = error || initialError || (mode === "login" && keycloakStatus === "failed"
+    ? "Не удалось войти через Keycloak. Повторите попытку или войдите по паролю." : "");
 
   useEffect(()=>{if(visibleError)errorRef.current?.focus();},[visibleError]);
 
@@ -36,10 +43,10 @@ export function AuthScreen({ onAuthenticated, initialError = "" }: {
     let active = true;
     const controller=new AbortController();
     const deadline=window.setTimeout(()=>controller.abort(),8000);
-    void api<{ registrationEnabled: boolean }>("/api/auth/config",{signal:controller.signal})
+    void api<{ registrationEnabled: boolean; keycloakEnabled?: boolean }>("/api/auth/config",{signal:controller.signal})
       .then((result) => {
         if(typeof result.registrationEnabled!=='boolean')throw new Error('Invalid auth config');
-        if (active) {setRegistrationEnabled(result.registrationEnabled);setConfigState('ready');}
+        if (active) {setRegistrationEnabled(result.registrationEnabled);setKeycloakEnabled(result.keycloakEnabled === true);setConfigState('ready');}
       })
       .catch(() => {
         if (active) setConfigState('error');
@@ -71,8 +78,9 @@ export function AuthScreen({ onAuthenticated, initialError = "" }: {
             email: accountDraft.current.email, password: accountDraft.current.password, passwordConfirmation: accountDraft.current.passwordConfirmation, name: accountDraft.current.name,
             countryName: data.get("countryName"), cityName: data.get("cityName"),
           }
-        : { email: data.get("email"), password: data.get("password") };
+        : { email: data.get("email"), password: data.get("password"), ...(linking && { linkKeycloak: true }) };
       await api(`/api/auth/${mode}`, { method: "POST", json: body });
+      if (keycloakStatus) history.replaceState(null, "", target);
       try {
         await onAuthenticated();
       } catch (cause) {
@@ -121,7 +129,7 @@ export function AuthScreen({ onAuthenticated, initialError = "" }: {
           <Button aria-pressed={mode === 'login'} disabled={pending} onClick={() => changeMode('login')}>Вход</Button>
           <Button aria-pressed={mode === 'register'} disabled={pending} onClick={() => changeMode('register')}>Регистрация</Button>
         </nav>}
-        {mode === 'login' ? <p className="auth-form-description">Продолжите работу в своей стране.</p> : <ol className="auth-registration-steps" aria-label="Этапы регистрации">
+        {mode === 'login' ? <p className="auth-form-description">{linking ? "Введите email и пароль Tasktopia, чтобы связать существующий аккаунт с Keycloak." : "Продолжите работу в своей стране."}</p> : <ol className="auth-registration-steps" aria-label="Этапы регистрации">
           <li aria-current={registerStep === 0 ? 'step' : undefined}><span>1</span> Аккаунт</li>
           <li aria-current={registerStep === 1 ? 'step' : undefined}><span>2</span> Первый город</li>
         </ol>}
@@ -141,9 +149,12 @@ export function AuthScreen({ onAuthenticated, initialError = "" }: {
             <Field label="Название первого города" name="cityName" error={fieldErrors.cityName} minLength={2} maxLength={100} required placeholder="Например, Столица" />
           </fieldset>}
           {visibleError && <div ref={errorRef} className="form-error" role="alert" tabIndex={-1}>{visibleError}</div>}
-          <Button variant="primary" type="submit" className="auth-submit" disabled={pending}>{pending ? 'Подождите…' : mode === 'login' ? 'Открыть страну' : registerStep === 0 ? 'Продолжить' : 'Создать аккаунт'}</Button>
+          <Button variant="primary" type="submit" className="auth-submit" disabled={pending}>{pending ? 'Подождите…' : mode === 'login' ? (linking ? 'Связать аккаунт и войти' : 'Открыть страну') : registerStep === 0 ? 'Продолжить' : 'Создать аккаунт'}</Button>
           {mode === 'register' && registerStep === 1 && <Button variant="quiet" disabled={pending} onClick={() => {setRegisterStep(0);setError('');setFieldErrors({});}}>Назад к аккаунту</Button>}
         </form>
+        {mode === "login" && keycloakEnabled && <Button variant="quiet" disabled={pending} onClick={() => location.assign(
+          linking ? returnTo : "/api/auth/keycloak/login?" + new URLSearchParams({ returnTo }),
+        )}>{linking ? "Войти без привязки" : "Войти через Keycloak"}</Button>}
         {mode === "login" && <Button variant="quiet" disabled={pending} onClick={() => setRecovering(true)}>Забыли пароль?</Button>}
         {canRetryCountry && <Button className="mt-2 w-full" disabled={pending} onClick={() => void retryCountryLoad()}>Повторить загрузку</Button>}
       </AuthPanel>
