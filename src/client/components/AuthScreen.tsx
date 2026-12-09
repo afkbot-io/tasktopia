@@ -25,10 +25,10 @@ export function AuthScreen({ onAuthenticated, initialError = "" }: {
   const accountDraft = useRef<Record<string, FormDataEntryValue>>({});
   const formRef = useRef<HTMLFormElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
-  const target = new URL(location.href);
-  const keycloakStatus = target.searchParams.get("keycloak");
-  target.searchParams.delete("keycloak");
-  const returnTo = target.pathname + target.search + target.hash;
+  const target = typeof window === "undefined" ? undefined : new URL(window.location.href);
+  const keycloakStatus = target?.searchParams.get("keycloak");
+  target?.searchParams.delete("keycloak");
+  const returnTo = target ? target.pathname + target.search + target.hash : "/";
   const linking = mode === "login" && keycloakEnabled && keycloakStatus === "link";
   const visibleError = error || initialError || (mode === "login" && keycloakStatus === "failed"
     ? "Не удалось войти через Keycloak. Повторите попытку или войдите по паролю." : "");
@@ -80,7 +80,7 @@ export function AuthScreen({ onAuthenticated, initialError = "" }: {
           }
         : { email: data.get("email"), password: data.get("password"), ...(linking && { linkKeycloak: true }) };
       await api(`/api/auth/${mode}`, { method: "POST", json: body });
-      if (keycloakStatus) history.replaceState(null, "", target);
+      if (keycloakStatus && target) history.replaceState(null, "", target);
       try {
         await onAuthenticated();
       } catch (cause) {
